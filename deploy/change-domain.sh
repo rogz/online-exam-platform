@@ -3,6 +3,7 @@
 #   1. nginx gets a file for the new address (other sites and the old address are not touched).
 #   2. HTTPS from Let's Encrypt, once the new address points to this server (otherwise: tried again next deploy).
 #   3. Only when HTTPS works: DOMAIN (and PUBLIC_URL) in ~/exam-wizard/.env change, so links in emails use the new address.
+#   4. Then the old address forwards every page to the same page of the new one (deploy/forward-old.py).
 # It never stops a deploy: every problem is reported and the deploy carries on.
 set -uo pipefail
 BASE="$HOME/exam-wizard"; ENV="$BASE/.env"
@@ -12,8 +13,10 @@ echo "$NEW" | grep -Eq '^[a-z0-9-]+(\.[a-z0-9-]+)+$' || { echo "deploy/site-doma
 envget() { grep "^$1=" "$ENV" | head -1 | cut -d= -f2-; }
 OLD=$(envget DOMAIN); PORT=$(envget PORT); EMAIL=$(envget ADMIN_EMAIL)
 SITE="/etc/nginx/sites-available/exam-wizard-$NEW"
+OLDSITE="/etc/nginx/sites-available/exam-wizard" # the first address (set up by deploy/setup-shared.sh)
+forwarded() { [ ! -f "$OLDSITE" ] || sudo grep -q "server_name $NEW;" "$OLDSITE" || sudo grep -q "return 301 https://$NEW" "$OLDSITE"; }
 
-if [ "$OLD" = "$NEW" ] && sudo grep -qs "listen 443" "$SITE" "/etc/nginx/sites-available/exam-wizard"; then exit 0; fi
+if [ "$OLD" = "$NEW" ] && sudo grep -qs "listen 443" "$SITE" "$OLDSITE" && forwarded; then exit 0; fi
 echo "── Web address: $NEW (now: ${OLD:-none}) ──"
 
 # 1. nginx file for the new address
@@ -66,5 +69,17 @@ if [ "$OLD" != "$NEW" ]; then
   sed -i "s|^DOMAIN=.*|DOMAIN=$NEW|" "$ENV"
   grep -q '^PUBLIC_URL=' "$ENV" && sed -i "s|^PUBLIC_URL=.*|PUBLIC_URL=https://$NEW|" "$ENV"
   echo "The site now uses https://$NEW (was ${OLD:-none})."
+fi
+
+# 4. The old address forwards to the new one (same page), once the new one has HTTPS
+if sudo grep -qs "listen 443" "$SITE" && ! forwarded; then
+  sudo cp "$OLDSITE" /tmp/exam-wizard-nginx-before-forward.conf
+  R=$(sudo python3 "$BASE/app/deploy/forward-old.py" "$OLDSITE" "$NEW" 2>&1)
+  if [ "$R" = "changed" ] && sudo nginx -t 2>/tmp/nginx-test.txt; then
+    sudo systemctl reload nginx && echo "The old address now forwards to https://$NEW."
+  else
+    sudo cp /tmp/exam-wizard-nginx-before-forward.conf "$OLDSITE"
+    echo "Forwarding the old address was not set up ($R); nginx is unchanged:"; cat /tmp/nginx-test.txt 2>/dev/null || true
+  fi
 fi
 exit 0

@@ -215,6 +215,8 @@ students. Time zone Asia/Manila. Students often use phones for everything except
   its registrar). The address is in `deploy/site-domain`; on each deploy `deploy/change-domain.sh` adds an nginx file for
   it, gets HTTPS with certbot once DNS points to the server, then sets DOMAIN/PUBLIC_URL in `~/exam-wizard/.env`. To move
   again: change that file and push. Sign-ins, offline downloads and theme choices are per address (students sign in again).
+  Afterwards the old address forwards every page to the same page of the new one (`deploy/forward-old.py` adds
+  `return 301 https://<new>$request_uri;` to the old nginx file; checked with `nginx -t`, put back if it fails).
 - Database: Neon free plan (Singapore), max compute capped at 0.5 CU. Watch **Usage → Compute** (100 CU-hours a
   month); page views and idle tabs no longer wake the database. For 1000 students, Neon's paid plan or moving
   PostgreSQL onto a bigger (2 GB) server are the next steps.

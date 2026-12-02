@@ -168,6 +168,11 @@ fs.mkdirSync(SHOTS, { recursive: true });
   ok((await teacher.textContent('#secSummary')).includes('Safe Exam Browser') && await teacher.evaluate(() => document.querySelector('#oSEB').checked && document.querySelector('#oHands').checked && document.querySelector('#eFace').value === 'ALWAYS'),
     'choosing Strict turns on Safe Exam Browser, the hands camera and camera monitoring');
   await shot(teacher, '05b-security-levels');
+  await teacher.check('input[name=eCamWatch][value=FACE]');
+  ok(await teacher.isChecked('input[name=eSec][value=STRICT]') && !(await teacher.evaluate(() => document.querySelector('#oHands').checked)) && (await teacher.textContent('#secSummary')).includes('Face visible the whole exam'),
+    'Strict can watch the face only: the level stays Strict, the hands camera turns off');
+  await teacher.check('input[name=eCamWatch][value=HANDS]');
+  ok(await teacher.evaluate(() => document.querySelector('#oHands').checked && document.querySelector('#oFaceChecks').checked), 'and back to hands and desk, with random face checks');
   await classicSecurity(teacher);
   await teacher.fill('#eTitle', 'EEE 150 Quiz 1');
   await teacher.fill('#eLimit', '20');

@@ -227,7 +227,7 @@
         if (st === 'OK' && window.ExamCamera.mode() === 'face') {
           state.cam.faceChecked = true;
           window.ExamCamera.setMode('hands');
-          $('camHelp').innerHTML = '✓ Face checked. <b>Now tilt your screen back (or point your camera down) so it shows your hands on the keyboard and your desk.</b> Keep them in view during the exam; from time to time you will be asked to show your face.';
+          $('camHelp').innerHTML = '✓ Face checked. <b>Now tilt your screen back (or point your camera down) so it shows your hands on the keyboard and your desk.</b> Keep them in view during the exam' + (state.rules.faceChecks !== false ? '; from time to time you will be asked to show your face.' : '.') + '';
         } else {
           setCheck('checkCamera', false, st === 'OFF' ? 'Turn on your camera below.' : st === 'LOADING' ? 'Loading the camera checks…' : 'Step 1: show your face. ' + (CAM_TEXT[st] || '') + '.');
           return false;
@@ -350,7 +350,7 @@
   // ── Hands camera: face checks at random times, and typing while no hands are moving (remote control?) ──
   const FACE_CHECK_S = 20;
   function startFaceChecks() {
-    if (!state.cam.hands || state.faceCheckTimer) return;
+    if (!state.cam.hands || state.rules.faceChecks === false || state.faceCheckTimer) return;
     const plan = (first) => {
       const ms = (first ? 3 + Math.random() * 7 : 8 + Math.random() * 12) * 60000; // first within 3–10 min, then every 8–20 min
       state.faceCheckTimer = setTimeout(runFaceCheck, ms);
@@ -512,7 +512,7 @@
         'and that my camera is monitored: ' + (n === 0 ? 'any camera problem will void my exam.' : 'I get ' + (n === 1 ? 'one warning' : n + ' warnings') + ', and the next camera problem will void my exam.');
       if (state.cam.hands) {
         $('ruleCamera').innerHTML = '📷 <b>Your camera watches your hands and desk during the whole exam.</b> Before you start, the camera checks your face; then tilt your screen back (or point your camera down) so it shows your hands on the keyboard. ' +
-          'Keep your hands in view. <b>At random times you will be asked to show your face</b> (you have ' + FACE_CHECK_S + ' seconds). If your hands leave the view, the camera is covered, a phone is seen, or you don\'t show your face when asked, ' + camRuleText() +
+          'Keep your hands in view. ' + (state.rules.faceChecks !== false ? '<b>At random times you will be asked to show your face</b> (you have ' + FACE_CHECK_S + ' seconds). ' : '') + 'If your hands leave the view, the camera is covered, a phone is seen' + (state.rules.faceChecks !== false ? ', or you don\'t show your face when asked' : '') + ', ' + camRuleText() +
           (state.rules.cameraSnapshots || state.rules.randomSnapshots ? ' Small still pictures are saved for your teacher (when the camera flags something, and at each face check). No video is recorded.' : '');
         $('camHelp').textContent = 'Step 1: turn on your camera and face the screen so the camera can check your face. Step 2 follows.';
       }

@@ -120,6 +120,9 @@ students. Time zone Asia/Manila. Students often use phones for everything except
 - **Camera software** (`blockVirtualCamera`): camera names like OBS Virtual Camera, ManyCam, XSplit, Snap Camera are
   refused on the exam page (with a camera chooser) and by the server (`isVirtualCamera`, `VIRTUAL_CAMERA`). Phone-as-webcam
   apps (DroidCam, Camo) are allowed.
+- **Strict camera choice**: the Strict summary has "Camera watches: hands and desk / face" (`eCamWatch`), which sets
+  `handsCamera` without leaving Strict (`CHOICE` in teacher.js keeps those fields out of the preset match). Random face checks
+  are their own option `faceChecks` (default on; only used with the hands camera).
 - **Hands camera** (`handsCamera`, MediaPipe HandLandmarker in `public/exam/camera.js`, mode 'hands'): before starting, the
   face is checked, then the hands must be visible; during the exam `NO_HANDS` (grace at least 8 s) is a camera event; face
   checks every 8–20 min (first after 3–10) give 20 s to show the face (`FACE_CHECK` otherwise), with a small snapshot when

@@ -53,7 +53,8 @@ const DEFAULT_OPTIONS = {
   securityLevel: 'CUSTOM', // PRACTICE | STANDARD | STRICT | CUSTOM: a preset the exam editor fills the settings from
   requireSEB: false,       // the exam opens only in Safe Exam Browser
   requireFullscreen: false, // leaving full screen counts like switching tabs (not needed inside Safe Exam Browser)
-  handsCamera: false,      // camera exams: watch the hands and desk; the face is checked at the start and at random times
+  handsCamera: false,      // camera exams: watch the hands and desk (the face is checked before starting)
+  faceChecks: true,        // with handsCamera: also ask for the face at random times during the exam
   blockVirtualCamera: false, // refuse camera software (OBS, ManyCam …) that can play a recorded video
 };
 
@@ -94,6 +95,7 @@ function examOptions(raw) {
     requireSEB: o.requireSEB === true && o.offlineMode !== true, // an offline exam can't be checked for Safe Exam Browser
     requireFullscreen: o.requireFullscreen === true,
     handsCamera: o.handsCamera === true,
+    faceChecks: o.faceChecks !== false,
     blockVirtualCamera: o.blockVirtualCamera === true,
   };
 }

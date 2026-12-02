@@ -617,7 +617,8 @@
           <label class="check"><input type="checkbox" id="oFs"${o.requireFullscreen ? ' checked' : ''}> ⛶ Require <b>full screen</b>: leaving it counts like switching tabs</label>
           <div class="field"><label for="eDev">Allowed devices</label><select id="eDev">${opt('COMPUTER', v('allowed_devices', 'COMPUTER'), 'Computers only')}${opt('TABLET', v('allowed_devices', 'COMPUTER'), 'Computers and tablets')}${opt('ANY', v('allowed_devices', 'COMPUTER'), 'Any device, including phones')}</select></div>
           <div class="field"><label for="eFace">Camera / face check</label><select id="eFace">${opt('OFF', v('face_mode', 'OFF'), 'Not required')}${opt('START', v('face_mode', 'OFF'), 'Check face at the start only')}${opt('ALWAYS', v('face_mode', 'OFF'), 'Monitor during the whole exam (warnings, then void)')}</select></div>
-          <label class="check"><input type="checkbox" id="oHands"${o.handsCamera ? ' checked' : ''}> 🖐 Camera watches the <b>hands and desk</b> (face checked at the start and at random times; also notices typing while the hands don't move)</label>
+          <label class="check"><input type="checkbox" id="oHands"${o.handsCamera ? ' checked' : ''}> 🖐 Camera watches the <b>hands and desk</b> instead of the face (face checked before starting; notices typing while the hands don't move)</label>
+          <label class="check" style="margin-left:24px"><input type="checkbox" id="oFaceChecks"${o.faceChecks !== false ? ' checked' : ''}> Also ask for the face at random times during the exam (every 8 to 20 minutes, 20 seconds to show it)</label>
           <label class="check"><input type="checkbox" id="oVirt"${o.blockVirtualCamera ? ' checked' : ''}> Refuse camera software (OBS, ManyCam …) that can play a recorded video</label>
           <label class="check"><input type="checkbox" id="ePrev"${v('camera_preview', true) ? ' checked' : ''}> Show students their camera preview</label>
           <div class="row" style="gap:6px;align-items:center"><label class="check" style="margin:0"><input type="checkbox" id="oRandSnap"${o.randomSnapshots ? ' checked' : ''}> Take random snapshots:</label>
@@ -785,16 +786,20 @@
     const SEC = {
       PRACTICE: { eDev: 'ANY', eFace: 'OFF', ePrev: true, oRandSnap: false, oFocusWarn: 3, oCamWarn: 1, oMon: false, oCopy: false, oPhone: true, oHead: true, oSnap: true, oSEB: false, oFs: false, oHands: false, oVirt: true },
       STANDARD: { eDev: 'TABLET', eFace: 'START', ePrev: true, oRandSnap: false, oFocusWarn: 2, oCamWarn: 2, oMon: true, oCopy: true, oPhone: true, oHead: true, oSnap: true, oSEB: false, oFs: true, oHands: false, oVirt: true },
-      STRICT: { eDev: 'TABLET', eFace: 'ALWAYS', ePrev: true, oRandSnap: true, oSnapHour: 6, oFocusWarn: 0, oCamWarn: 2, oMon: true, oCopy: true, oPhone: true, oHead: true, oSnap: true, oSEB: true, oFs: true, oHands: true, oVirt: true },
+      STRICT: { eDev: 'TABLET', eFace: 'ALWAYS', ePrev: true, oRandSnap: true, oSnapHour: 6, oFocusWarn: 0, oCamWarn: 2, oMon: true, oCopy: true, oPhone: true, oHead: true, oSnap: true, oSEB: true, oFs: true, oHands: true, oFaceChecks: true, oVirt: true },
     };
     const SEC_SUM = {
       PRACTICE: ['Any device, including phones', 'No camera', '3 warnings for leaving the exam, then void', 'Copy and paste allowed'],
       STANDARD: ['Computers and tablets', 'Full screen (leaving it counts like switching tabs)', 'Face checked by the camera before starting', '2 warnings for leaving the exam, then void', 'No second monitor; copy and paste blocked', 'Camera software (OBS, ManyCam) refused'],
-      STRICT: ['<b>Safe Exam Browser</b> (Windows, Mac or iPad): no other apps, websites, screen sharing, remote control or second screen', 'Camera on the <b>hands and desk</b> the whole exam, face checked at the start and at random times',
-        'Typing while the hands don\'t move is flagged for you (remote control)', 'Phone on camera: 2 warnings, then void; about 6 random pictures per hour', 'Camera software (OBS, ManyCam) refused', 'Students: test Safe Exam Browser before exam day (link on the exam page)'],
+      STRICT: () => ['<b>Safe Exam Browser</b> (Windows, Mac or iPad): no other apps, websites, screen sharing, remote control or second screen',
+        'Camera watches: <label class="check inline"><input type="radio" name="eCamWatch" value="HANDS"' + ($('#oHands').checked ? ' checked' : '') + '> the <b>hands and desk</b></label> <label class="check inline"><input type="radio" name="eCamWatch" value="FACE"' + ($('#oHands').checked ? '' : ' checked') + '> the <b>face</b></label>',
+        $('#oHands').checked ? 'Face checked before starting' + ($('#oFaceChecks').checked ? ' and at random times' : '') + '; typing while the hands don\'t move is flagged for you (remote control)'
+          : 'Face visible the whole exam (looking down at paper is fine)',
+        'Phone on camera: 2 warnings, then void; about 6 random pictures per hour', 'Camera software (OBS, ManyCam) refused', 'Students: test Safe Exam Browser before exam day (link on the exam page)'],
     };
+    const CHOICE = { STRICT: ['oHands', 'oFaceChecks'] }; // part of the level, chosen in its summary
     const fieldVal = (id) => { const el = $('#' + id); return el.type === 'checkbox' ? el.checked : el.type === 'number' ? +el.value : el.value; };
-    const matches = (k) => Object.keys(SEC[k]).every((id) => fieldVal(id) === SEC[k][id]);
+    const matches = (k) => Object.keys(SEC[k]).every((id) => (CHOICE[k] || []).includes(id) || fieldVal(id) === SEC[k][id]);
     let secLevel = x ? (o.securityLevel && o.securityLevel !== 'CUSTOM' && SEC[o.securityLevel] && matches(o.securityLevel) ? o.securityLevel : 'CUSTOM') : 'STANDARD';
     function applySec(k, fill) {
       secLevel = k;
@@ -806,13 +811,17 @@
         }
       }
       $('#secCustom').hidden = k !== 'CUSTOM';
-      $('#secSummary').innerHTML = SEC_SUM[k] ? '<ul>' + SEC_SUM[k].map((t) => '<li>' + t + '</li>').join('') + '</ul><button type="button" class="linkbtn" id="secEdit">Change these settings one by one</button>' : '';
+      const sum = typeof SEC_SUM[k] === 'function' ? SEC_SUM[k]() : SEC_SUM[k];
+      $('#secSummary').innerHTML = sum ? '<ul>' + sum.map((t) => '<li>' + t + '</li>').join('') + '</ul><button type="button" class="linkbtn" id="secEdit">Change these settings one by one</button>' : '';
       if ($('#secEdit')) $('#secEdit').onclick = () => applySec('CUSTOM', false);
+      $$('input[name=eCamWatch]').forEach((r) => r.addEventListener('change', () => { $('#oHands').checked = r.value === 'HANDS'; $('#oFaceChecks').checked = true; applySec(k, false); }));
       syncMode();
     }
     $$('input[name=eSec]').forEach((r) => r.addEventListener('change', () => applySec(r.value, r.value !== 'CUSTOM')));
     applySec(secLevel, !x && secLevel !== 'CUSTOM');
-    $('#oHands').addEventListener('change', () => { if ($('#oHands').checked && $('#eFace').value !== 'ALWAYS') { $('#eFace').value = 'ALWAYS'; syncMode(); } });
+    const syncFaceChecks = () => { $('#oFaceChecks').disabled = !$('#oHands').checked; };
+    $('#oHands').addEventListener('change', () => { if ($('#oHands').checked && $('#eFace').value !== 'ALWAYS') { $('#eFace').value = 'ALWAYS'; syncMode(); } syncFaceChecks(); });
+    syncFaceChecks();
     $('#eFace').addEventListener('change', () => { if ($('#eFace').value !== 'ALWAYS') $('#oHands').checked = false; });
 
     drawPicker(); syncMode();
@@ -832,7 +841,7 @@
         keepGoingOffline: ($('input[name=eNet]:checked') || {}).value !== 'STRICT', offlineSubmitMinutes: $('#oOfflineMin').value, showRank: $('#oRank').checked,
         offlineMode: ($('input[name=eNet]:checked') || {}).value === 'OFFLINE',
         securityLevel: secLevel, requireSEB: $('#oSEB').checked, requireFullscreen: $('#oFs').checked,
-        handsCamera: $('#oHands').checked && $('#eFace').value === 'ALWAYS', blockVirtualCamera: $('#oVirt').checked,
+        handsCamera: $('#oHands').checked && $('#eFace').value === 'ALWAYS', faceChecks: $('#oFaceChecks').checked, blockVirtualCamera: $('#oVirt').checked,
         pointsRule: { mode: pr.mode, all: pr.all, byType: pr.byType, byTopic: pr.byTopic } },
     });
     async function save() {

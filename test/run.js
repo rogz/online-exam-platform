@@ -176,6 +176,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
   await teacher.click('#secEdit');
   ok(await teacher.isChecked('input[name=eSec][value=CUSTOM]') && await teacher.isChecked('input[name=eCamWatchC][value=HANDS]'), 'Custom shows the same "Camera watches" choice, filled in from Strict');
   await teacher.check('input[name=eCamWatchC][value=FACE]');
+  await teacher.evaluate(() => document.querySelector('.camwatch').scrollIntoView({ block: 'center' })); await teacher.locator('.camwatch').screenshot({ path: path.join(SHOTS, '05c-custom-camera.png') });
   ok(!(await teacher.evaluate(() => document.querySelector('#oHands').checked)) && await teacher.isDisabled('#oFaceChecks'), 'choosing "the face" in Custom turns the hands camera off (random face checks then don\'t apply)');
   await classicSecurity(teacher);
   await teacher.fill('#eTitle', 'EEE 150 Quiz 1');

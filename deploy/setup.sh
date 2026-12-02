@@ -45,7 +45,7 @@ D="docker"; docker info >/dev/null 2>&1 || D="sudo docker"
 # 3. Settings (.env), kept outside the code folder so deploys don't touch it
 if [ ! -f "$BASE/.env" ]; then
   say "Site settings"
-  read -rp "Web address for the site (e.g. quiz.karmsys.com): " DOMAIN
+  read -rp "Web address for the site (e.g. quiz.abnjworks.com): " DOMAIN
   read -rp "Your admin email (the site owner): " ADMIN_EMAIL
   echo "First admin password. It is only used if this admin account doesn't exist yet"
   read -rsp "(when you copy your data from Neon, your current password stays): " ADMIN_PASSWORD; echo

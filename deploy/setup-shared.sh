@@ -48,7 +48,7 @@ if [ ! -f "$BASE/.env" ]; then
   say "Site settings"
   port=3100
   while ss -ltn 2>/dev/null | grep -q ":$port "; do port=$((port + 1)); done
-  read -rp "Web address for the site (e.g. quiz.karmsys.com): " DOMAIN </dev/tty
+  read -rp "Web address for the site (e.g. quiz.abnjworks.com): " DOMAIN </dev/tty
   read -rp "Your admin email (the site owner, same as on Render): " ADMIN_EMAIL </dev/tty
   echo "Paste your Neon connection string (Neon → Connect; starts with postgresql://). It is not shown on screen."
   read -rs DATABASE_URL </dev/tty; echo

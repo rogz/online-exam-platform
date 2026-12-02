@@ -211,6 +211,10 @@ students. Time zone Asia/Manila. Students often use phones for everything except
 - Own Ubuntu server (AWS, Singapore, ~1 GB RAM with swap) shared with other websites behind nginx; app runs as the
   `exam-wizard` systemd service on 127.0.0.1 with its own Node.js; HTTPS by certbot; deployed by GitHub Actions on
   every push to `main` (tests first, rollback if it doesn't start). Set-up scripts in `deploy/`.
+- **Web address: https://quiz.abnjworks.com** (moved from quiz.karmsys.com in Dec 2026, when that domain was suspended by
+  its registrar). The address is in `deploy/site-domain`; on each deploy `deploy/change-domain.sh` adds an nginx file for
+  it, gets HTTPS with certbot once DNS points to the server, then sets DOMAIN/PUBLIC_URL in `~/exam-wizard/.env`. To move
+  again: change that file and push. Sign-ins, offline downloads and theme choices are per address (students sign in again).
 - Database: Neon free plan (Singapore), max compute capped at 0.5 CU. Watch **Usage → Compute** (100 CU-hours a
   month); page views and idle tabs no longer wake the database. For 1000 students, Neon's paid plan or moving
   PostgreSQL onto a bigger (2 GB) server are the next steps.

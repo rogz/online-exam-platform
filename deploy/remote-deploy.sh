@@ -50,6 +50,7 @@ if [ -f /etc/systemd/system/exam-wizard.service ]; then
   else
     npm ci --omit=dev --omit=optional --no-audit --no-fund
   fi
+  bash "$BASE/app/deploy/change-domain.sh" || true # the web address in deploy/site-domain (nginx, HTTPS, .env)
   sudo systemctl restart exam-wizard
   for i in $(seq 1 30); do
     if curl -fsS "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; then echo "Site is up."; exit 0; fi

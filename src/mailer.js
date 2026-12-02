@@ -4,7 +4,7 @@
 //   SMTP_USER   the email account, e.g. examwizard.noreply@gmail.com
 //   SMTP_PASS   its password (for Gmail: an "app password", not the normal password)
 //   MAIL_FROM   optional, e.g. "Exam Wizard <examwizard.noreply@gmail.com>" (default: SMTP_USER)
-//   PUBLIC_URL  optional, the site address for links, e.g. https://quiz.karmsys.com (default: https:// + DOMAIN)
+//   PUBLIC_URL  optional, the site address for links, e.g. https://quiz.abnjworks.com (default: https:// + DOMAIN)
 // SMTP_HOST=test keeps emails in memory (outbox) for the automated tests.
 const nodemailer = require('nodemailer');
 

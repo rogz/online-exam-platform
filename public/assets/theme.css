@@ -307,6 +307,7 @@ table.exams tr[hidden] { display: none !important; }
 .blank-line input.blank { width: 160px !important; max-width: 100%; }
 .bl-unit { color: var(--muted); font-weight: 600; }
 .bl-tail { margin: 0; color: var(--muted); }
+.bl-lead { flex-basis: calc(100% - 3em); }
 
 /* Light / dark switch in the top bar */
 .theme-slot { display: flex; flex-shrink: 0; }

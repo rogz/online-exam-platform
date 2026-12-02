@@ -62,6 +62,9 @@ students. Time zone Asia/Manila. Students often use phones for everything except
   (base of 1–2 letters or a number; ordinary words like `file_name` and the `____` blanks are left alone). Every answer
   line always has its four parts (tag, label, box, unit; empty ones too) so the boxes stay in one column; on phones the
   box and unit sit under the label.
+  Text between two parts that isn't the unit or the label ("For a load resistance of 21 Ω:", "(b) At 880 rpm …;") is a
+  *lead* line above the next answer (`labelAndLead`/`unitOf`); the unit is only the short text up to the first separator.
+  Note: a page can't detect screen sharing by another app (e.g. Google Meet) — only Safe Exam Browser (Strict) blocks it.
   Math buttons (subscript, power, fraction, root) in the question editor. Answers are graded as plain text.
 - **Light / dark colours**: `public/assets/theme-mode.js` (loaded in `<head>` of every page) sets `data-theme` on `<html>`
   from the device's choice (localStorage `ewTheme`: auto / light / dark; auto follows `prefers-color-scheme`) and puts an

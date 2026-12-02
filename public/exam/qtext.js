@@ -120,18 +120,17 @@
     const parts = String(text || '').split(/_{3,}/);
     if (parts.length < 3) return null;
     const n = parts.length - 1, lines = [];
-    // label of the first blank: the end of the explanation
-    let first = labelStart(parts[0]);
-    const stem = parts[0].slice(0, first.cut).trim();
-    let label = parts[0].slice(first.start);
+    // Each piece of text between two blanks is: [unit of the blank before] [lead: text for the next part] [label of the next blank]
+    const first = labelAndLead(parts[0], true);
+    let pend = first;
     let tail = '';
-    for (let i = 0; i < n; i++) {
-      const after = parts[i + 1];
-      let unit, nextLabel = '';
-      if (i < n - 1) {
-        const ls = labelStart(after);
-        unit = after.slice(0, ls.cut);
-        nextLabel = after.slice(ls.start);
+    for (let k = 0; k < n; k++) {
+      const after = parts[k + 1];
+      let unit = '', next = null;
+      if (k < n - 1) {
+        const u = unitOf(after);
+        unit = u.unit;
+        next = labelAndLead(after.slice(u.end), false);
       } else {
         const m = /[;,\n]|[.?!](?=\s|$)/.exec(mask(after));
         unit = m ? after.slice(0, m.index) : after;
@@ -139,16 +138,66 @@
         if (unit.trim().length > 24) { tail = after.replace(/^\s*[.,;]?\s*/, ''); unit = ''; }
       }
       unit = unit.replace(/(\s*(\band\b|,|;|then))+\s*$/i, '').trim();
-      lines.push(splitTag(label.trim(), i, unit));
-      label = nextLabel;
+      lines.push({ tag: pend.tag || String.fromCharCode(97 + (k % 26)) + ')', lead: pend.lead, label: pend.label, unit });
+      pend = next;
     }
-    return { stem, lines, tail: tail.trim() };
+    return { stem: first.stem, lines, tail: tail.trim() };
   }
 
-  function splitTag(label, i, unit) {
-    const m = ENUM_AT_START.exec(label);
-    if (m) return { tag: m[1].toLowerCase() + ')', label: label.slice(m[0].length).trim(), unit };
-    return { tag: String.fromCharCode(97 + (i % 26)) + ')', label, unit };
+  /** The unit right after a blank: the short text up to the first separator ("kV", "Ω", "% at unity pf"). */
+  function unitOf(seg) {
+    const ms = mask(seg);
+    let m; SEP.lastIndex = 0;
+    while ((m = SEP.exec(ms))) {
+      if (m[0] === '') { SEP.lastIndex++; continue; }
+      const u = seg.slice(0, m.index);
+      if (u.trim().length > 24) return { unit: '', end: 0 };
+      return { unit: u, end: isEnum(m[0]) ? m.index : m.index + m[0].length };
+    }
+    // no separator: "… kV I = ____" → the label is the word before "="
+    const eq = /(\S+\s*=\s*)$/.exec(ms);
+    if (eq && eq.index > 0) return { unit: seg.slice(0, eq.index), end: eq.index };
+    return seg.trim().length <= 24 ? { unit: seg, end: seg.length } : { unit: '', end: 0 };
+  }
+
+  /**
+   * The text before a blank (after the previous unit): the label (the clause the blank is in), the lead (more text for
+   * this part, shown on its own line above: "For a load resistance of 21 Ω:"), the tag ("(b)") if one is written,
+   * and for the first blank the explanation before it all (stem).
+   */
+  function labelAndLead(raw, isFirst) {
+    const ms = mask(raw);
+    let best = null, m;
+    SEP.lastIndex = 0;
+    while ((m = SEP.exec(ms))) {
+      if (m[0] === '') { SEP.lastIndex++; continue; }
+      const en = isEnum(m[0]);
+      const start = en ? m.index : m.index + m[0].length;
+      if (en || raw.slice(start).trim()) best = { at: m.index, end: m.index + m[0].length, start, en };
+    }
+    let label, before;
+    if (best) { label = raw.slice(best.start); before = raw.slice(0, best.en ? best.at : best.end); }
+    else {
+      // first blank, no separator: "The load draws V = ____" → explanation "The load draws", label "V ="
+      const eq = isFirst ? /(\S+\s*=\s*)$/.exec(ms) : null;
+      if (eq && eq.index > 0) { label = raw.slice(eq.index); before = raw.slice(0, eq.index); } else { label = raw; before = ''; }
+    }
+    label = label.trim();
+    let tag = null;
+    const lm = ENUM_AT_START.exec(label);
+    if (lm) { tag = lm[1].toLowerCase() + ')'; label = label.slice(lm[0].length).trim(); }
+    // a written "(b)" in the text before the label starts this part
+    let stem = '', lead = before;
+    const bm = mask(before);
+    const er = /\(\s*([a-h]|i{1,3}|iv|vi{0,3}|ix|x|\d{1,2})\s*\)|(?:^|(?<=\s))([a-h]|\d{1,2})\)/gi;
+    let e, lastE = null;
+    while ((e = er.exec(bm))) lastE = e;
+    if (lastE && !tag) {
+      tag = (lastE[1] || lastE[2]).toLowerCase() + ')';
+      stem = before.slice(0, lastE.index); lead = before.slice(lastE.index + lastE[0].length);
+    } else if (isFirst) { stem = before; lead = ''; }
+    const tidy = (x) => x.trim().replace(/^(?:[,;:]|\band\b|\bthen\b|\s)+/i, '').replace(/(?:[,;]|\band\b|\bthen\b|\s)+$/i, '').trim();
+    return { stem: tidy(stem), lead: tidy(lead), label, tag };
   }
 
   /**
@@ -164,9 +213,16 @@
     box.className = 'blank-lines';
     const inputs = [];
     b.lines.forEach((ln, i) => {
+      if (ln.lead) {
+        // more text for this part, on its own line (e.g. "For a load resistance of 21 Ω:")
+        const lr = document.createElement('div'); lr.className = 'blank-line bl-leadrow';
+        const lt = document.createElement('span'); lt.className = 'bl-tag'; lt.textContent = ln.tag;
+        const lx = document.createElement('span'); lx.className = 'bl-lead'; setText(lx, ln.lead);
+        lr.append(lt, lx); box.appendChild(lr);
+      }
       const row = document.createElement('div');
       row.className = 'blank-line';
-      const tag = document.createElement('span'); tag.className = 'bl-tag'; tag.textContent = ln.tag;
+      const tag = document.createElement('span'); tag.className = 'bl-tag'; tag.textContent = ln.lead ? '' : ln.tag;
       const lab = document.createElement('label'); lab.className = 'bl-label';
       const id = (o.idPrefix || 'bl') + '_' + Math.random().toString(36).slice(2, 8) + '_' + i;
       lab.htmlFor = id; setText(lab, ln.label);

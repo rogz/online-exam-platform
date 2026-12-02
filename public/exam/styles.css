@@ -125,6 +125,7 @@ label.agree input { margin-top: 5px; width: 18px; height: 18px; flex-shrink: 0; 
   font: inherit; font-weight: 600; padding: 10px 18px; border-radius: 8px; cursor: pointer;
   border: 1px solid var(--border); background: var(--card); color: var(--text);
 }
+a.btn { display: inline-block; text-decoration: none; } /* links shown as buttons (Quit Safe Exam Browser, Back to My Exams) */
 .btn.primary { background: var(--primary); border-color: var(--primary); color: var(--primary-text); }
 .btn.big { padding: 12px 24px; font-size: 17px; }
 .btn:disabled { opacity: .5; cursor: not-allowed; }

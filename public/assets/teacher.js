@@ -617,7 +617,10 @@
           <label class="check"><input type="checkbox" id="oFs"${o.requireFullscreen ? ' checked' : ''}> ⛶ Require <b>full screen</b>: leaving it counts like switching tabs</label>
           <div class="field"><label for="eDev">Allowed devices</label><select id="eDev">${opt('COMPUTER', v('allowed_devices', 'COMPUTER'), 'Computers only')}${opt('TABLET', v('allowed_devices', 'COMPUTER'), 'Computers and tablets')}${opt('ANY', v('allowed_devices', 'COMPUTER'), 'Any device, including phones')}</select></div>
           <div class="field"><label for="eFace">Camera / face check</label><select id="eFace">${opt('OFF', v('face_mode', 'OFF'), 'Not required')}${opt('START', v('face_mode', 'OFF'), 'Check face at the start only')}${opt('ALWAYS', v('face_mode', 'OFF'), 'Monitor during the whole exam (warnings, then void)')}</select></div>
-          <label class="check"><input type="checkbox" id="oHands"${o.handsCamera ? ' checked' : ''}> 🖐 Camera watches the <b>hands and desk</b> instead of the face (face checked before starting; notices typing while the hands don't move)</label>
+          <div class="check camwatch">🖐 Camera watches: <label class="check inline"><input type="radio" name="eCamWatchC" value="HANDS"${o.handsCamera ? ' checked' : ''}> the <b>hands and desk</b></label>
+            <label class="check inline"><input type="radio" name="eCamWatchC" value="FACE"${o.handsCamera ? '' : ' checked'}> the <b>face</b></label>
+            <input type="checkbox" id="oHands"${o.handsCamera ? ' checked' : ''} hidden>
+            <span class="hint" style="display:block">Hands and desk: the face is checked before starting, and typing while the hands don't move is flagged for you. Needs "Monitor during the whole exam".</span></div>
           <label class="check" style="margin-left:24px"><input type="checkbox" id="oFaceChecks"${o.faceChecks !== false ? ' checked' : ''}> Also ask for the face at random times during the exam (every 8 to 20 minutes, 20 seconds to show it)</label>
           <label class="check"><input type="checkbox" id="oVirt"${o.blockVirtualCamera ? ' checked' : ''}> Refuse camera software (OBS, ManyCam …) that can play a recorded video</label>
           <label class="check"><input type="checkbox" id="ePrev"${v('camera_preview', true) ? ' checked' : ''}> Show students their camera preview</label>
@@ -811,6 +814,8 @@
         }
       }
       $('#secCustom').hidden = k !== 'CUSTOM';
+      $$('input[name=eCamWatchC]').forEach((r) => { r.checked = (r.value === 'HANDS') === $('#oHands').checked; });
+      $('#oFaceChecks').disabled = !$('#oHands').checked;
       const sum = typeof SEC_SUM[k] === 'function' ? SEC_SUM[k]() : SEC_SUM[k];
       $('#secSummary').innerHTML = sum ? '<ul>' + sum.map((t) => '<li>' + t + '</li>').join('') + '</ul><button type="button" class="linkbtn" id="secEdit">Change these settings one by one</button>' : '';
       if ($('#secEdit')) $('#secEdit').onclick = () => applySec('CUSTOM', false);
@@ -819,10 +824,17 @@
     }
     $$('input[name=eSec]').forEach((r) => r.addEventListener('change', () => applySec(r.value, r.value !== 'CUSTOM')));
     applySec(secLevel, !x && secLevel !== 'CUSTOM');
-    const syncFaceChecks = () => { $('#oFaceChecks').disabled = !$('#oHands').checked; };
+    const syncFaceChecks = () => {
+      $('#oFaceChecks').disabled = !$('#oHands').checked;
+      $$('input[name=eCamWatchC]').forEach((r) => { r.checked = (r.value === 'HANDS') === $('#oHands').checked; });
+    };
+    $$('input[name=eCamWatchC]').forEach((r) => r.addEventListener('change', () => {
+      $('#oHands').checked = r.value === 'HANDS';
+      $('#oHands').dispatchEvent(new Event('change', { bubbles: true }));
+    }));
     $('#oHands').addEventListener('change', () => { if ($('#oHands').checked && $('#eFace').value !== 'ALWAYS') { $('#eFace').value = 'ALWAYS'; syncMode(); } syncFaceChecks(); });
     syncFaceChecks();
-    $('#eFace').addEventListener('change', () => { if ($('#eFace').value !== 'ALWAYS') $('#oHands').checked = false; });
+    $('#eFace').addEventListener('change', () => { if ($('#eFace').value !== 'ALWAYS') $('#oHands').checked = false; syncFaceChecks(); });
 
     drawPicker(); syncMode();
     const a = me.user.access || {};

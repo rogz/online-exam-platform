@@ -1312,6 +1312,34 @@ fs.mkdirSync(SHOTS, { recursive: true });
   const testMail = await admin.evaluate(async () => (await (await fetch('/api/admin/test-email', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: '{}' })).json()));
   ok(testMail.ok && outbox[outbox.length - 1].to === 'admin@test.local', 'admin can send a test email');
 
+  // ── Offline exam not open yet: a countdown instead of the Start button, even without internet; a new opening time is picked up online ──
+  const lateOff = await teacher.evaluate(async () => {
+    const post = async (u, b) => (await fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify(b) })).json();
+    const cls = (await (await fetch('/api/teacher/classes')).json()).classes[0];
+    const ids = (await (await fetch('/api/teacher/questions')).json()).questions.filter((q) => q.type === 'TF').slice(0, 2).map((q) => q.id);
+    const body = { classId: cls.id, title: 'Offline later', questionIds: ids, timeLimitMinutes: 10, password: 'LATE-OPEN-77', options: { offlineMode: true },
+      startAt: new Date(Date.now() + 2 * 3600000).toISOString(), endAt: new Date(Date.now() + 4 * 3600000).toISOString() };
+    const x = (await post('/api/teacher/exams', body)).exam;
+    await post('/api/teacher/exams/' + x.id, { publish: true });
+    return { id: x.id, body };
+  });
+  await student.goto(BASE + '/exam?id=' + lateOff.id + '&download=1');
+  await student.waitForFunction(() => /Ready offline|could not/.test(document.querySelector('#dlStatus') ? document.querySelector('#dlStatus').textContent : ''), null, { timeout: 60000 });
+  await student.context().setOffline(true);
+  await student.goto(BASE + '/exam?id=' + lateOff.id);
+  await student.waitForSelector('#screen-rules:not([hidden]) #offlineCard:not([hidden])', { timeout: 20000 });
+  await student.check('#agree');
+  ok(await student.isVisible('#openWait') && /opens in/.test(await student.textContent('#openWait')) && /[12]:\d\d:\d\d/.test(await student.textContent("#openWait"))
+    && !(await student.isVisible('#startBtn')) && !(await student.isVisible('#examPassword')), 'offline, before the opening time: a countdown in place of the Start button and the password box');
+  await shot(student, '31-offline-countdown');
+  await student.context().setOffline(false);
+  await teacher.evaluate(async (l) => fetch('/api/teacher/exams/' + l.id, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+    body: JSON.stringify(Object.assign({}, l.body, { startAt: new Date(Date.now() - 60000).toISOString() })) }), lateOff);
+  await student.goto(BASE + '/exam?id=' + lateOff.id);
+  await student.waitForSelector('#screen-rules:not([hidden]) #offlineCard:not([hidden])', { timeout: 20000 });
+  await student.waitForSelector('#startBtn', { state: 'visible', timeout: 10000 });
+  ok(await student.isVisible('#examPassword') && !(await student.isVisible('#openWait')), 'with internet, the downloaded exam picks up the new opening time: the Start button is back');
+
   // ── Offline exam: download, take it without internet, receipt code, send when back online ──
   const offExam = await teacher.evaluate(async () => {
     const post = async (u, b) => (await fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify(b) })).json();
@@ -1386,10 +1414,11 @@ fs.mkdirSync(SHOTS, { recursive: true });
   const tamper = await student.evaluate(async (examId) => {
     const post = async (b) => (await fetch('/api/attempt', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify(b) })).json();
     const d = await post({ action: 'download', examId });
-    return post({ action: 'offlineSubmit', packageId: d.packageId, answers: { x: 'TRUE' }, startedAt: Date.now() - 60000, finishedAt: Date.now() - 1000, receipt: 'AAA-AAA', events: [] });
+    return post({ action: 'offlineSubmit', packageId: d.packageId, answers: { x: 'TRUE' }, startedAt: Date.now() - 60000, finishedAt: Date.now() - 1000, receipt: 'AAA-AAA', events: [], deviceNow: Date.now() + 2 * 3600000 });
   }, off2.a);
   const tRow = await dbOne(`SELECT review FROM attempts WHERE exam_id = $1`, [off2.a]);
   ok(tamper.submitted && tRow.review && tRow.review.join(' ').includes('does not match'), 'answers changed after the receipt are flagged "Please check"');
+  ok(tRow.review.join(' ').includes('2 hours ahead of the real time') && tRow.review.join(' ').includes('started before the exam opened'), 'a device clock moved forward (to start early) is flagged "Please check"');
   const pkgB = await student.evaluate(async (examId) => (await (await fetch('/api/attempt', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify({ action: 'download', examId }) })).json()).packageId, off2.b);
   await teacher.goto(BASE + '/teacher#exams'); await teacher.goto(BASE + '/teacher#results/' + off2.b); await teacher.waitForSelector('[data-offfile]', { state: 'attached' });
   await teacher.setInputFiles('[data-offfile]', { name: 'answers.json', mimeType: 'application/json',

@@ -165,6 +165,14 @@ async function receiveOffline(b, o) {
       const finish = okTime(finishedAt) && finishedAt >= start ? finishedAt : now.getTime();
       if (!okTime(startedAt) || !okTime(finishedAt)) review.push('The device clock looked wrong (start or finish time not possible).');
       if (exam.start && start < exam.start.getTime() - 15 * 60000) review.push('Started before the exam opened (' + new Date(start).toISOString() + ').');
+      // the device's clock now vs the real time: a clock moved (e.g. forward, to start before the opening time) shows here
+      const deviceNow = Math.round(Number(b.deviceNow));
+      const skew = Number.isFinite(deviceNow) && deviceNow > 0 ? deviceNow - now.getTime() : 0;
+      if (Math.abs(skew) > 5 * 60000) {
+        const mins = Math.round(Math.abs(skew) / 60000);
+        review.push('The device clock was ' + (mins >= 120 ? Math.round(mins / 6) / 10 + ' hours' : mins + ' min') + (skew > 0 ? ' ahead of' : ' behind') + ' the real time when the answers were sent, so its start and finish times may be wrong.' +
+          (exam.start && okTime(startedAt) && startedAt - skew < exam.start.getTime() - 5 * 60000 ? ' Corrected for that, it started before the exam opened (about ' + Math.round((exam.start.getTime() - (startedAt - skew)) / 60000) + ' min early).' : ''));
+      }
       if (exam.end && start > exam.end.getTime()) review.push('Started after the exam closed.');
       if (!b.voided && b.receipt !== expect) review.push('The receipt code (' + str(b.receipt, 10) + ') does not match these answers: they may have been changed after finishing.');
       const events = (Array.isArray(b.events) ? b.events : []).slice(0, 300);

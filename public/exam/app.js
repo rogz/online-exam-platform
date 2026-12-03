@@ -491,10 +491,16 @@
     state.cam.offenseArmed = true;
   }
 
+  const esc = (v) => String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
   function windowStatusNow() {
-    if (state.offline) return 'OPEN'; // offline: the password the teacher gives in the room opens the exam
     const now = Date.now() + state.serverOffset;
     const e = state.info.exam;
+    if (state.offline) {
+      // offline: not before the opening time (this device's clock, corrected at download); continuing is always allowed,
+      // and the closing time is not checked here (the time limit ends it; a late hand-in is marked late when it is sent)
+      return !state.offline.st && e.startMs && now < e.startMs ? 'NOT_YET_OPEN' : 'OPEN';
+    }
     if (e.startMs && now < e.startMs) return 'NOT_YET_OPEN';
     if (e.endMs && now > e.endMs) return 'CLOSED';
     return 'OPEN';
@@ -504,13 +510,19 @@
     if (!state.info || state.attemptId) return;
     const checksOk = preChecksPass();
     const ws = windowStatusNow();
-    const n = $('windowNotice');
+    const n = $('windowNotice'), w = $('openWait');
+    $('startForm').classList.toggle('waiting', ws === 'NOT_YET_OPEN');
+    w.hidden = ws !== 'NOT_YET_OPEN';
     if (ws === 'NOT_YET_OPEN') {
-      n.hidden = false; n.className = 'notice';
+      // a countdown in place of the Start button
+      n.hidden = true;
       const until = state.info.exam.startMs - (Date.now() + state.serverOffset);
-      n.textContent = state.rules.openCountdown
-        ? 'This exam opens in ' + fmtCountdown(until) + ' (' + state.info.exam.startText + '). Keep this page open: you can start as soon as it opens.'
-        : 'This exam is not open yet. It opens on ' + state.info.exam.startText + '. This page will let you start once it opens.';
+      const html = state.rules.openCountdown
+        ? '<span class="ow-label">This exam opens in</span><span class="ow-time">' + fmtCountdown(until) + '</span>'
+        : '<span class="ow-label">This exam opens on</span><span class="ow-time" style="font-size:1.3rem">' + esc(state.info.exam.startText) + '</span>';
+      const note = '<span class="ow-note">' + (state.rules.openCountdown ? esc(state.info.exam.startText) + ' · ' : '') +
+        'Keep this page open: the Start button appears when it opens.</span>';
+      if (w.dataset.html !== html + note) { w.innerHTML = html + note; w.dataset.html = html + note; }
     } else if (ws === 'CLOSED') {
       n.hidden = false; n.className = 'notice bad';
       n.textContent = 'This exam closed on ' + state.info.exam.endText + '. If your instructor allowed you a retake, you can still start.';
@@ -849,6 +861,19 @@
     refreshStartButton();
   }
 
+  /** Online with a downloaded exam: update its opening and closing times (and this device's clock correction) from the site. */
+  async function refreshOfflineTimes(pk) {
+    const info = await api('getExam', { examId: state.examId }, 1);
+    if (!info || !info.exam || state.attemptId || !state.offline || state.offline.st) return;
+    const x = info.exam, e = state.info.exam;
+    state.serverOffset = x.serverNow - Date.now();
+    Object.assign(e, { startMs: x.startMs, endMs: x.endMs, startText: x.startText, endText: x.endText });
+    pk.meta = Object.assign({}, pk.meta, { startMs: x.startMs, endMs: x.endMs, startText: x.startText, endText: x.endText });
+    pk.serverOffset = state.serverOffset;
+    await pkgPut(state.examId, pk);
+    refreshStartButton();
+  }
+
   /** Start (or continue after a reload) an offline exam. */
   async function startOffline() {
     const o = state.offline, err = $('startError');
@@ -869,6 +894,7 @@
       }
       offEvent('RECONNECTED', 'Continued offline after ' + Math.round(gap / 1000) + ' s (reopen ' + o.st.reloads + ' of ' + state.rules.maxReconnects + ')');
     } else {
+      if (windowStatusNow() === 'NOT_YET_OPEN') { err.textContent = 'This exam is not open yet. It opens on ' + state.info.exam.startText + '.'; err.hidden = false; refreshStartButton(); return; }
       const pw = $('examPassword').value.trim();
       try { open = await unlockPackage(o.pkg.locked, pw); } catch (e) {
         err.textContent = pw ? 'That password is not right. Check it with your teacher (capital letters and dashes don\'t matter).' : 'Enter the exam password from your teacher.';
@@ -876,7 +902,8 @@
       }
       await pkgPut('open:' + o.pkg.packageId, open);
       const limitMs = (open.exam.timeLimitMinutes || 0) * 60000;
-      const endEst = open.exam.endMs && (!limitMs || open.exam.endMs < nowEst() + limitMs) && open.exam.endMs > nowEst() ? open.exam.endMs : null;
+      const endMs = state.info.exam.endMs !== undefined ? state.info.exam.endMs : open.exam.endMs; // the latest closing time known (refreshed when online)
+      const endEst = endMs && (!limitMs || endMs < nowEst() + limitMs) && endMs > nowEst() ? endMs : null;
       o.st = { status: 'IN_PROGRESS', startedAt: nowEst(), endAt: limitMs ? Date.now() + limitMs : endEst ? Date.now() + (endEst - nowEst()) : null,
         answers: {}, events: [], reloads: 0, locked: [], device: deviceType() };
       offEvent('OFFLINE_START', 'Unlocked with the password and started offline');
@@ -954,7 +981,7 @@
     const st = o.st;
     try {
       const r = await api('offlineSubmit', {
-        packageId: o.pkg.packageId, answers: st.answers || {}, startedAt: st.startedAt, finishedAt: st.finishedAt, receipt: st.receipt || '',
+        packageId: o.pkg.packageId, answers: st.answers || {}, startedAt: st.startedAt, finishedAt: st.finishedAt, receipt: st.receipt || '', deviceNow: nowEst(),
         events: st.events || [], voided: st.voided || null, reloads: st.reloads || 0, cameraWarnings: st.cameraWarnings || 0, focusWarnings: st.focusWarnings || 0,
         env: { userAgent: navigator.userAgent, device: st.device || deviceType() },
       }, 2);
@@ -1963,7 +1990,11 @@
     }
     const pk = await pkgGet(state.examId);
     const pst = pk && offLoad(pk.packageId);
-    if (pk && (!pst || pst.status === 'IN_PROGRESS')) { renderOfflineRules(pk); return; } // downloaded here: always the downloaded copy
+    if (pk && (!pst || pst.status === 'IN_PROGRESS')) { // downloaded here: always the downloaded copy
+      renderOfflineRules(pk);
+      if (!pst && navigator.onLine) refreshOfflineTimes(pk).catch(() => {});
+      return;
+    }
     if (pk && pst && (pst.status === 'FINISHED' || pst.status === 'VOIDED')) {
       // finished offline earlier: send it now (or keep trying)
       state.offline = { pkg: pk, st: pst };

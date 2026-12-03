@@ -95,6 +95,10 @@ students. Time zone Asia/Manila. Students often use phones for everything except
   key from the copy); the answers are sent when online (`offlineSubmit`, or the teacher uploads the student's answer
   file in Results → Offline copies) and graded with the questions fixed at download (`fixed_question_ids`). Results:
   **Offline copies** panel (downloaded / received / not downloaded / must download again after a password change),
+  Before the opening time (`startMs`, device clock + the offset measured at download), the rules screen shows a
+  countdown in place of the Start button and the password box, offline too (`#openWait`); when the device is online,
+  the downloaded copy takes the latest opening/closing time from the site (`refreshOfflineTimes`). `offlineSubmit`
+  sends `deviceNow`: a device clock more than 5 min off the real time is flagged, with the start corrected for it.
   "Offline" tag, receipt code, and **⚠ Check** notes (receipt mismatch, device clock, started before opening, finished
   after time, arrived late, two attempts). The receipt written on the attendance sheet is what proves the answers were
   not changed later (a very technical student could re-make a matching code, but not the one on paper).

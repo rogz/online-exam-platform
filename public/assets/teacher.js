@@ -157,7 +157,7 @@
         <div class="toolbar"><button type="button" class="btn" id="importBtn">Import CSV</button><a class="btn" href="/api/teacher/questions/export.csv">Export CSV</a>
         <button type="button" class="btn primary" id="addQ">+ Add question</button></div></div>
       <details class="csvdetails bankhelp" id="csvHelp"><summary>📄 Adding many questions at once? See the CSV format for <b>Import CSV</b> · <a href="/assets/sample-questions.csv" download="sample-questions.csv">download a sample</a></summary>${CSV_HELP}</details>
-      <div class="bank"><nav class="folders" aria-label="Folders"><div class="folders-hd"><b>Folders</b><button type="button" class="btn small" id="newFolder">+ New</button></div>
+      <div class="bank"><nav class="folders" aria-label="Folders"><div class="folders-hd"><b>Folders</b><span class="row" style="gap:4px"><span id="folderFold" class="row" style="gap:2px" hidden><button type="button" class="btn small" id="foldAll" title="Fold all folders">⊟</button><button type="button" class="btn small" id="openAll" title="Open all folders">⊞</button></span><button type="button" class="btn small" id="newFolder">+ New</button></span></div>
           <div id="folderList"></div><div class="folder-actions" id="folderActions"></div></nav>
         <div class="bank-main"><div class="toolbar" style="margin-bottom:10px">
           <input type="search" id="qSearch" placeholder="Search text or ID…" aria-label="Search questions">
@@ -168,13 +168,30 @@
           <button type="button" class="btn small primary" id="moveBtn">Move</button> <button type="button" class="linkbtn small" id="clearSel">Clear selection</button></div>
         <div class="tablewrap"><table class="list"><thead><tr><th><input type="checkbox" id="qAll" aria-label="Select all listed"></th><th>ID</th><th>Type</th><th>Question</th><th>Pts</th><th>Topic</th><th></th></tr></thead><tbody id="qRows"></tbody></table></div></div></div></div>`;
 
+    // Folded folders (▸) are remembered on this device; the folder you are in is always shown (its parents open).
+    const closed = new Set((() => { try { return JSON.parse(localStorage.getItem('qFoldersClosed') || '[]'); } catch (e) { return []; } })());
+    const saveClosed = () => { try { localStorage.setItem('qFoldersClosed', JSON.stringify([...closed])); } catch (e) { /* ignore */ } };
     function drawFolders() {
       const count = (sel) => qs.filter((q) => inFolder(folders, q, sel)).length;
-      const item = (id, label, depth, n) => `<button type="button" class="folder${currentFolder === id ? ' on' : ''}" data-folder="${id}" style="padding-left:${10 + depth * 16}px">
-        <span class="fi" aria-hidden="true">${id === 'all' ? '▦' : id === 'none' ? '○' : '📁'}</span><span class="fname">${label}</span><span class="fcount">${n}</span></button>`;
+      const hasKids = (id) => folders.some((x) => x.parent_id === id);
+      for (let f = folders.find((x) => x.id === currentFolder), n = 0; f && f.parent_id && n < 50; n++) { closed.delete(f.parent_id); f = folders.find((x) => x.id === f.parent_id); }
+      const hidden = (f) => { for (let p = folders.find((x) => x.id === f.parent_id), n = 0; p && n < 50; n++) { if (closed.has(p.id)) return true; p = folders.find((x) => x.id === p.parent_id); } return false; };
+      const item = (id, label, depth, n, kids) => `<button type="button" class="folder${currentFolder === id ? ' on' : ''}" data-folder="${id}" style="padding-left:${6 + depth * 16}px">
+        <span class="ftog"${kids ? ` data-ftoggle="${id}" role="button" tabindex="-1" aria-label="${closed.has(id) ? 'Open' : 'Fold'} ${label}" title="${closed.has(id) ? 'Show' : 'Hide'} the folders inside"` : ' aria-hidden="true"'}>${kids ? (closed.has(id) ? '▸' : '▾') : ''}</span>
+        <span class="fi" aria-hidden="true">${id === 'all' ? '▦' : id === 'none' ? '○' : kids && !closed.has(id) ? '📂' : '📁'}</span><span class="fname">${label}</span><span class="fcount">${n}</span></button>`;
       $('#folderList').innerHTML = item('all', 'All questions', 0, qs.length) +
-        folderTree(folders).map(({ f, depth }) => item(f.id, esc(f.name), depth, count(f.id))).join('') +
+        folderTree(folders).filter(({ f }) => !hidden(f)).map(({ f, depth }) => item(f.id, esc(f.name), depth, count(f.id), hasKids(f.id))).join('') +
         item('none', 'Not in a folder', 0, count('none'));
+      const anyParent = folders.some((f) => hasKids(f.id));
+      $('#folderFold').hidden = !anyParent;
+      $$('[data-ftoggle]').forEach((t) => t.onclick = (e) => {
+        e.stopPropagation();
+        const id = t.dataset.ftoggle;
+        if (closed.has(id)) closed.delete(id); else closed.add(id);
+        // folding a parent of the open folder: move to the folded one, so the open folder stays in view
+        if (closed.has(id) && currentFolder !== id && folderAndBelow(folders, id).has(currentFolder)) { currentFolder = id; try { sessionStorage.setItem('qFolder', id); } catch (er) { /* ignore */ } selected.clear(); draw(); }
+        saveClosed(); drawFolders();
+      });
       $$('[data-folder]').forEach((b) => b.onclick = () => {
         currentFolder = b.dataset.folder;
         try { sessionStorage.setItem('qFolder', currentFolder); } catch (e) { /* ignore */ }
@@ -246,6 +263,8 @@
       toast(r.moved + ' question(s) moved to ' + (folderId ? folderPath(folders, folderId) : '"Not in a folder"'));
       viewQuestions();
     };
+    $('#foldAll').onclick = () => { folders.forEach((f) => { if (folders.some((x) => x.parent_id === f.id)) closed.add(f.id); }); const top = folders.find((x) => x.id === currentFolder); if (top) { let t = top; for (let n = 0; t.parent_id && n < 50; n++) t = folders.find((x) => x.id === t.parent_id) || t; if (t.id !== currentFolder) { currentFolder = t.id; selected.clear(); draw(); } } saveClosed(); drawFolders(); };
+    $('#openAll').onclick = () => { closed.clear(); saveClosed(); drawFolders(); };
     $('#newFolder').onclick = () => folderDialog(null, null);
     drawFolders(); draw();
     $('#addQ').onclick = () => questionDialog(null);

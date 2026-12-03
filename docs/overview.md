@@ -33,7 +33,7 @@ students. Time zone Asia/Manila. Students often use phones for everything except
   list with profile pictures, archive/restore (an archived class is hidden from students).
 - **Question bank**: types MC, TF, FIB (accepted answers separated by `|`; numbers as a range `122.1-122.9 V`,
   `122.5 ± 0.4` or `122.5 ± 1%`), ESSAY; points; topic; **symbol buttons** (± Ω ° μ π √ ² …) in the question editor; pictures
-  (upload ≤ 2 MB, or a link incl. Google Drive/Dropbox); **folders and subfolders**; CSV import/export with a
+  (upload ≤ 2 MB, or a link incl. Google Drive/Dropbox); **folders and subfolders** (a tree: ▾/▸ folds a folder's subfolders, ⊟/⊞ fold or open all; folded folders remembered on the device in `localStorage.qFoldersClosed`, the open folder's parents always shown); CSV import/export with a
   built-in format guide and sample file; IDs (re-import with the same ID updates the question). Files are added by
   dragging them into a drop box (`App.dropZone` in `common.js`: CSV import takes several files at once; the question
   picture box also takes a screenshot pasted with Ctrl+V); clicking the box still opens the file chooser.

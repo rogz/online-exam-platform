@@ -155,6 +155,16 @@ fs.mkdirSync(SHOTS, { recursive: true });
   await teacher.waitForFunction(() => document.querySelectorAll('#qRows [data-sel]').length === 3);
   ok(true, 'a folder lists its subfolders\' questions too (3)');
   ok((await teacher.textContent('.folder:has-text("Not in a folder")')).includes('3'), '"Not in a folder" counts the rest');
+  // folders fold like a tree: ▾ hides the subfolders, ▸ shows them again; remembered after a reload
+  await teacher.click('[data-folder="all"]');
+  ok(await teacher.isVisible('.folder:has-text("Units")') && await teacher.isVisible('#foldAll'), 'subfolders show under their folder, with fold buttons');
+  await teacher.click(`[data-ftoggle="${circuitsId}"]`);
+  await teacher.waitForSelector('.folder:has-text("Units")', { state: 'detached' });
+  ok((await teacher.textContent(`[data-ftoggle="${circuitsId}"]`)).includes('▸') && await teacher.isVisible('.folder.on[data-folder="all"]'), 'folding a folder hides its subfolders (without opening it)');
+  await teacher.reload(); await teacher.waitForSelector(`[data-ftoggle="${circuitsId}"]`);
+  ok(!(await teacher.isVisible('.folder:has-text("Units")')), 'a folded folder stays folded after a reload');
+  await teacher.click('#openAll'); await teacher.waitForSelector('.folder:has-text("Units")');
+  ok(true, 'Open all shows every folder again');
   await shot(teacher, '04-question-bank');
 
   // exam

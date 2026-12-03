@@ -7,6 +7,7 @@ process.env.SNAPSHOT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'snapshots-'));
 process.env.BACKUP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'backups-'));
 const { chromium } = require('playwright');
 const db = require('../src/db');
+const { parseCsv, toCsv } = require('../src/util');
 const { createApp, ensureAdmin } = require('../server');
 
 let failures = 0;
@@ -345,6 +346,37 @@ fs.mkdirSync(SHOTS, { recursive: true });
   await sleep(300);
   const att = await dbOne(`SELECT * FROM attempts ORDER BY started_at LIMIT 1`);
   ok(att.allow_retake === true && att.score === 9 && att.pending_essays === 0, 'retake allowed and score saved in the database');
+
+  // ── Essay grading sheet: download (codes, no names), fill in, upload with a preview, save ──
+  const essSheet = await teacher.evaluate(async () => (await fetch('/api/teacher/exams/' + location.hash.split('/')[1] + '/essays.csv')).text());
+  const sheetRows = parseCsv(essSheet);
+  ok(sheetRows[0].join() === 'Code,Student,Question No.,Question,Model answer / rubric,Student answer,Max points,Points,Comment' && sheetRows.length === 2
+    && sheetRows[1][1] === 'Student 1' && sheetRows[1][7] === '4' && !essSheet.includes('Juan') && !essSheet.includes('@'), 'the essay sheet has one row per essay, a code and no names or emails');
+  sheetRows[1][7] = '3/5'; sheetRows[1][8] = 'Explains V = IR but no example.';
+  const badRow = ['E00000000.00000000', 'Student 9', '', '', '', '', '5', '2', ''];
+  await teacher.setInputFiles('#essayUpload', { name: 'essays.csv', mimeType: 'text/csv', buffer: Buffer.from(toCsv([sheetRows[0], sheetRows[1], badRow])) });
+  await teacher.waitForSelector('#essayPreview');
+  const essPv = await teacher.textContent('.dialog');
+  ok(essPv.includes('Juan Dela Cruz') && essPv.includes('3') && essPv.includes('not an essay answer of this exam') && essPv.includes('Save 1 score'), 'the upload shows a preview (before 4, new 3) and the row with a wrong code');
+  await shot(teacher, '30-essay-upload');
+  ok((await dbOne('SELECT score FROM attempts WHERE id = $1', [att.id])).score === 9, 'nothing is saved before clicking Save');
+  await teacher.click('.dialog .btn.primary:has-text("Save")');
+  ok(await toastSays(teacher, 'Saved 1 essay score'), 'essay scores saved');
+  const essEg = await dbOne(`SELECT a.score, a.percent, r.feedback FROM attempts a JOIN responses r ON r.attempt_id = a.id AND r.type = 'ESSAY' WHERE a.id = $1`, [att.id]);
+  ok(essEg.score === 8 && Number(essEg.percent) === 80 && essEg.feedback === 'Explains V = IR but no example.', 'the uploaded points recalculate the score (8 / 10) and keep the comment');
+  sheetRows[1][7] = '4'; // back to 4 (later tests expect 9 / 10)
+  await teacher.setInputFiles('#essayUpload', { name: 'essays.csv', mimeType: 'text/csv', buffer: Buffer.from(toCsv(sheetRows)) });
+  await teacher.waitForSelector('#essayPreview'); await teacher.click('.dialog .btn.primary:has-text("Save")'); await teacher.waitForSelector('#essayPreview', { state: 'detached' });
+  ok((await dbOne('SELECT score FROM attempts WHERE id = $1', [att.id])).score === 9, 'a second upload changes the score back (9 / 10)');
+
+  // ── Release scores: hide them, then release them from the Results page ──
+  await teacher.waitForSelector('#releaseBtn:has-text("Hide scores")'); await teacher.click('#releaseBtn');
+  await teacher.waitForSelector('#releaseBtn:has-text("Release scores")');
+  const relHidden = await student.evaluate(async () => (await (await fetch('/api/student/dashboard')).json()).exams.find((x) => x.title === 'EEE 150 Quiz 1').attempt);
+  ok(relHidden.score === null, 'with scores hidden, the student does not get the score');
+  await teacher.click('#releaseBtn'); await teacher.waitForSelector('#releaseBtn:has-text("Hide scores")');
+  const relShown = await student.evaluate(async () => (await (await fetch('/api/student/dashboard')).json()).exams.find((x) => x.title === 'EEE 150 Quiz 1').attempt);
+  ok(Number(relShown.score) === 9, 'after "Release scores to students", the student sees the score (' + relShown.score + ')');
 
   // ── Student retakes, switches tab → voided ──
   await student.goto(BASE + '/student');

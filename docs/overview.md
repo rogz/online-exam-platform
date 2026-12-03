@@ -156,7 +156,13 @@ students. Time zone Asia/Manila. Students often use phones for everything except
   before this fix a student who was let continue was voided again by their own browser.
   Unexpected errors on the exam page are reported (PAGE_ERROR, "⚠ Page problem" in Results).
 - **Results**: search, status filter, sort (name, started, finished, time taken, score), notes (void reason, camera
-  and tab warnings, reconnects, device), answers per student with grading (essays), events log, **camera
+  and tab warnings, reconnects, device), answers per student with grading (essays), **essay grading sheet**
+  (`GET /exams/:id/essays.csv`: one row per essay of a submitted attempt, a code `E<8 hex of attempt id>.<8 hex of
+  question id>` and "Student n" instead of names, so it can go to an AI; filled-in Points/Comment uploaded with
+  `POST /exams/:id/essay-scores`, a preview first, saved with `save: true`; points outside 0..max are not saved; the
+  comment is kept in `responses.feedback`, teacher-only; scores recalculated by `recalcAttempt`; owner's choice: grading
+  with any AI outside the site, no AI key on the server for now), **Release scores / Hide scores** on the Results
+  page (`POST /exams/:id` with only `showScore`, same `show_score` as the editor tick box), events log, **camera
   snapshots**, Allow retake, Not started list, CSV downloads (results and all answers).
 
 - **Teacher's manual** at `/manual` (linked in the teacher menu): step-by-step guide with annotated screenshots

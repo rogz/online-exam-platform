@@ -189,6 +189,8 @@ ALTER TABLE responses ADD COLUMN IF NOT EXISTS note_checked boolean NOT NULL DEF
 -- exams in parts: the part (0 = Part I …) at grading time, and bonus questions (points added to the score, not to the total)
 ALTER TABLE responses ADD COLUMN IF NOT EXISTS part integer;
 ALTER TABLE responses ADD COLUMN IF NOT EXISTS bonus boolean NOT NULL DEFAULT false;
+-- comment from the essay grading sheet (the teacher's or an AI's reason for the points); teacher-only
+ALTER TABLE responses ADD COLUMN IF NOT EXISTS feedback text NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS locked_answers (
   attempt_id  uuid NOT NULL REFERENCES attempts(id) ON DELETE CASCADE,

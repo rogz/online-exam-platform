@@ -319,6 +319,14 @@
     <figcaption><ol><li>How many minutes.</li><li><b>Add time</b> (the student is still working), or <b>Let them continue</b> for an exam that was voided or ran out: same questions, and the answers saved so far come back. The student opens the exam link again within 30 minutes.</li><li><b>Upload an answer file</b> from the student's <i>Save a copy of my answers</i>.</li></ol></figcaption></figure>
   <p>When the site has answers saved for the student, you also see <b>Submit these answers</b>. A submitted attempt marked Late has <b>Count as on time</b>. Everything you do here is written in the student's Events.</p>
   <p><b>Grading essays:</b> in the Answers window, type the points next to each essay and click <b>Save points</b>. The score is updated. You can also change the points of any other question there.</p>
+  <p><b>Grading many essays at once (by hand or with AI):</b> when an exam has essays, the Results page has an <b>Essays</b> box.</p>
+  <ol>
+    <li>Click <b>⬇ Essay grading sheet (CSV)</b>. It has one row per essay answer: a <b>Code</b> (instead of the student's name), Student 1, 2, …, the question, your model answer or rubric, the student's answer, the maximum points, and empty <b>Points</b> and <b>Comment</b> columns. No names or emails are in it, so you can give it to an AI.</li>
+    <li>Fill in <b>Points</b> (and a short <b>Comment</b> if you like) in Excel or Google Sheets, or give the file to an AI (Claude, ChatGPT, Gemini) with your rubric, e.g. <i>"Grade each Student answer using this rubric: 2 pts states Ohm's law, 2 pts explains each variable, 1 pt gives an example. Fill in Points and a one-line Comment. Keep the Code column unchanged and give back the CSV."</i></li>
+    <li>Click <b>⬆ Upload essay scores</b> and choose the filled-in file. You first see a <b>preview</b>: each student, the points before and after, and rows with a problem (points above the maximum, a code that is not from this exam). Nothing is saved until you click <b>Save</b>. Scores and percentages are then recalculated.</li>
+  </ol>
+  <p>Look over the AI's scores before saving, especially the highest and lowest. You can still change any score in the student's Answers window, where the comment also shows. Comments are for you only; students don't see them.</p>
+  <p><b>Release scores when you are done:</b> if you unticked <b>Show score to students</b>, the Results page says <b>Scores are hidden</b> with a <b>Release scores to students</b> button. Click it when you have finished grading: students then see their score (and rank and class statistics, if that option is on) on their page. <b>Hide scores</b> hides them again.</p>
   <p>Students who have not started are listed under <b>Not started</b> at the bottom of the page, with their email.</p>
 
   <h3>Grade sheet (class record)</h3>

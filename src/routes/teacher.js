@@ -638,6 +638,11 @@ router.post('/exams/:id', async (req, res) => {
     const deletedSnapshots = b.archive ? await snapshots.purgeExams([x.id]) : 0;
     return res.json({ ok: true, archived: b.archive, deletedSnapshots });
   }
+  if (typeof b.showScore === 'boolean' && Object.keys(b).length === 1) {
+    // "Release scores" on the Results page: students see their score (and rank, if on) on their page
+    await db.query('UPDATE exams SET show_score = $1, updated_at = now() WHERE id = $2', [b.showScore, x.id]);
+    return res.json({ ok: true, showScore: b.showScore });
+  }
   if (b.delete) {
     const n = await db.one('SELECT count(*)::int AS n FROM attempts WHERE exam_id = $1', [x.id]);
     if (n.n && !b.confirmDeleteResults) throw fail(409, 'HAS_RESULTS', 'This exam has ' + n.n + ' attempt(s). Deleting it also deletes those results.');
@@ -735,7 +740,8 @@ router.get('/exams/:id/results', async (req, res) => {
       students: enrolled.map((u) => { const p = pk.find((k) => k.student_id === u.id); return { name: u.name, studentNo: u.student_no, downloaded: !!p, sent: !!(p && p.synced_at) }; }),
     };
   }
-  res.json({ ok: true, exam: { id: x.id, title: x.title, published: x.published, showScore: x.show_score }, attempts, notStarted, offline: offlineInfo });
+  const essays = (await db.one(`SELECT count(*)::int AS n FROM responses r JOIN attempts a ON a.id = r.attempt_id WHERE a.exam_id = $1 AND r.type = 'ESSAY' AND a.status = 'SUBMITTED'`, [x.id])).n;
+  res.json({ ok: true, exam: { id: x.id, title: x.title, published: x.published, showScore: x.show_score, essays }, attempts, notStarted, offline: offlineInfo });
 });
 
 // ───────── Preview: the teacher tries the exam as a student would. Nothing is saved. ─────────
@@ -888,16 +894,94 @@ router.post('/exams/:id/attempts/:aid', async (req, res) => {
       await db.query('UPDATE responses SET points_earned = $1, is_correct = CASE WHEN $1::float8 IS NULL THEN is_correct ELSE $1::float8 >= max_points END WHERE attempt_id = $2 AND question_id = $3', [v, a.id, qid]);
     }
     await db.query(`UPDATE responses SET note_checked = true WHERE attempt_id = $1 AND note <> ''`, [a.id]);
-    await db.query(`UPDATE attempts SET
-        score = (SELECT COALESCE(sum(points_earned), 0) FROM responses WHERE attempt_id = $1),
-        max_score = (SELECT COALESCE(sum(max_points), 0) FROM responses WHERE attempt_id = $1 AND NOT bonus),
-        pending_essays = (SELECT count(*) FROM responses WHERE attempt_id = $1 AND points_earned IS NULL),
-        percent = CASE WHEN (SELECT sum(max_points) FROM responses WHERE attempt_id = $1 AND NOT bonus) > 0
-                       THEN round(((SELECT COALESCE(sum(points_earned), 0) FROM responses WHERE attempt_id = $1)
-                             / (SELECT sum(max_points) FROM responses WHERE attempt_id = $1 AND NOT bonus) * 100)::numeric, 2)::float8 ELSE 0 END
-      WHERE id = $1`, [a.id]);
+    await recalcAttempt((sql, p) => db.query(sql, p), a.id);
   }
   res.json({ ok: true, attempt: await db.one('SELECT * FROM attempts WHERE id = $1', [a.id]) });
+});
+
+/** Score, total (without bonus), essays to grade and percent of an attempt, from its saved answers. */
+async function recalcAttempt(query, attemptId) {
+  await query(`UPDATE attempts SET
+      score = (SELECT COALESCE(sum(points_earned), 0) FROM responses WHERE attempt_id = $1),
+      max_score = (SELECT COALESCE(sum(max_points), 0) FROM responses WHERE attempt_id = $1 AND NOT bonus),
+      pending_essays = (SELECT count(*) FROM responses WHERE attempt_id = $1 AND points_earned IS NULL),
+      percent = CASE WHEN (SELECT sum(max_points) FROM responses WHERE attempt_id = $1 AND NOT bonus) > 0
+                     THEN round(((SELECT COALESCE(sum(points_earned), 0) FROM responses WHERE attempt_id = $1)
+                           / (SELECT sum(max_points) FROM responses WHERE attempt_id = $1 AND NOT bonus) * 100)::numeric, 2)::float8 ELSE 0 END
+    WHERE id = $1`, [attemptId]);
+}
+
+// ───────── Essay grading sheet: download the essays (no names) for grading elsewhere (by hand or an AI), upload the points ─────────
+
+/** The code of one essay answer in the sheet: not personal (parts of random ids), so the sheet can be given to an AI. */
+const essayRef = (attemptId, questionId) => 'E' + attemptId.replace(/-/g, '').slice(0, 8) + '.' + questionId.replace(/-/g, '').slice(0, 8);
+async function essayRows(x) {
+  return db.many(`SELECT r.attempt_id, r.question_id, r.position, r.part, r.question_text, r.correct_answer, r.student_answer, r.points_earned, r.max_points, r.feedback,
+        u.name, u.student_no FROM responses r JOIN attempts a ON a.id = r.attempt_id JOIN users u ON u.id = a.student_id
+      WHERE a.exam_id = $1 AND r.type = 'ESSAY' AND a.status = 'SUBMITTED' ORDER BY a.id, r.position`, [x.id]);
+}
+const ESSAY_HEAD = ['Code', 'Student', 'Question No.', 'Question', 'Model answer / rubric', 'Student answer', 'Max points', 'Points', 'Comment'];
+
+router.get('/exams/:id/essays.csv', async (req, res) => {
+  const x = await mine('exams', req.params.id, req.user.id, 'Exam');
+  const rows = await essayRows(x);
+  const nums = new Map(); // Student 1, Student 2 … (the order of random ids, not names)
+  rows.forEach((r) => { if (!nums.has(r.attempt_id)) nums.set(r.attempt_id, nums.size + 1); });
+  const qnos = new Map();
+  [...rows].sort((a, b) => a.position - b.position).forEach((r) => { if (!qnos.has(r.question_id)) qnos.set(r.question_id, qnos.size + 1); });
+  const out = [ESSAY_HEAD].concat(rows.map((r) => [essayRef(r.attempt_id, r.question_id), 'Student ' + nums.get(r.attempt_id), 'Essay ' + qnos.get(r.question_id),
+    r.question_text, r.correct_answer, r.student_answer, r.max_points, r.points_earned === null ? '' : r.points_earned, r.feedback]));
+  const name = x.title.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'exam';
+  res.set('Content-Type', 'text/csv; charset=utf-8').set('Content-Disposition', `attachment; filename="${name}-essays.csv"`).send(toCsv(out));
+});
+
+/**
+ * Upload the filled-in essay sheet. Without save: a preview (what would change, rows with a problem). With save: the
+ * points (and comments) are saved and the scores recalculated, the same as grading in the answers window.
+ */
+router.post('/exams/:id/essay-scores', async (req, res) => {
+  const x = await mine('exams', req.params.id, req.user.id, 'Exam');
+  const b = req.body || {};
+  const csv = parseCsv(str(b.csv, 5000000));
+  if (!csv.length) throw fail(400, 'BAD_FILE', 'The file is empty.');
+  const head = csv[0].map((h) => String(h).trim().toLowerCase());
+  const col = (n) => head.indexOf(n);
+  const cCode = col('code'), cPts = col('points'), cCom = col('comment');
+  if (cCode === -1 || cPts === -1) throw fail(400, 'BAD_FILE', 'This is not an essay grading sheet: it needs the columns Code and Points (download the sheet from the Results page).');
+  const byRef = new Map((await essayRows(x)).map((r) => [essayRef(r.attempt_id, r.question_id), r]));
+  const changes = [], problems = []; let same = 0, blank = 0;
+  const seen = new Set();
+  csv.slice(1).forEach((row, i) => {
+    const line = i + 2;
+    const ref = String(row[cCode] || '').trim().replace(/^'/, '');
+    if (!ref) return;
+    const r = byRef.get(ref);
+    if (!r) { problems.push('Row ' + line + ': code ' + ref + ' is not an essay answer of this exam.'); return; }
+    if (seen.has(ref)) { problems.push('Row ' + line + ': code ' + ref + ' appears twice; only the first row is used.'); return; }
+    seen.add(ref);
+    const raw = String(row[cPts] || '').trim().replace(/^'/, '');
+    const comment = cCom === -1 ? null : String(row[cCom] || '').trim().slice(0, 2000);
+    if (!raw) { blank++; return; }
+    const m = raw.match(/^-?\d+(?:[.,]\d+)?/); // "4", "4.5", "4,5", "4/5", "4 pts"
+    const pts = m ? Number(m[0].replace(',', '.')) : NaN;
+    const max = Number(r.max_points);
+    if (!Number.isFinite(pts)) { problems.push('Row ' + line + ' (' + r.name + '): "' + raw.slice(0, 30) + '" is not a number.'); return; }
+    if (pts < 0 || pts > max) { problems.push('Row ' + line + ' (' + r.name + '): ' + pts + ' points is outside 0 to ' + max + '; not saved.'); return; }
+    const before = r.points_earned === null ? null : Number(r.points_earned);
+    if (before === pts && (comment === null || comment === r.feedback)) { same++; return; }
+    changes.push({ ref, attemptId: r.attempt_id, questionId: r.question_id, name: r.name, studentNo: r.student_no, question: r.question_text.slice(0, 120),
+      before, points: pts, max, comment });
+  });
+  const notInFile = [...byRef.keys()].filter((k) => !seen.has(k)).length;
+  if (!b.save) return res.json({ ok: true, preview: true, changes, problems, same, blank, notInFile });
+  await db.tx(async (t) => {
+    for (const c of changes) {
+      await t.query(`UPDATE responses SET points_earned = $1, is_correct = $1::float8 >= max_points, feedback = COALESCE($4, feedback)
+          WHERE attempt_id = $2 AND question_id = $3`, [c.points, c.attemptId, c.questionId, c.comment]);
+    }
+    for (const aid of new Set(changes.map((c) => c.attemptId))) await recalcAttempt(t.query, aid);
+  });
+  res.json({ ok: true, saved: changes.length, students: new Set(changes.map((c) => c.attemptId)).size, problems });
 });
 
 /** Score per part for each attempt of the exam: Map attemptId → [{ title, score, max, toGrade }]. */

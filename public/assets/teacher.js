@@ -1006,6 +1006,15 @@
       <div class="row"><a class="btn" href="#exam/${id}">Edit exam</a><a class="btn" href="/api/teacher/exams/${id}/export.csv">Download results (CSV)</a>
       <a class="btn" href="/api/teacher/exams/${id}/export.csv?detail=1">Download all answers (CSV)</a>${r.attempts.some((a) => a.pictures || a.clips)
         ? `<a class="btn" id="evidenceAll" href="/api/teacher/exams/${id}/evidence.zip" title="Camera pictures and sound clips, one folder per student (a .zip file)">⬇ Pictures &amp; sound (.zip)</a>` : ''}</div></div>
+      <div class="note ${r.exam.showScore ? 'ok' : 'warn'} row" id="scoreRelease" style="justify-content:space-between;align-items:center;margin-bottom:12px">
+        <span>${r.exam.showScore ? '<b>Scores are released:</b> students see their score on their page' + (sub.some((a) => a.pending_essays) ? ' (essays not yet graded show as "to be graded")' : '') + '.'
+          : '<b>Scores are hidden</b> from students. Release them when you are done checking' + (sub.some((a) => a.pending_essays) ? ' (essays still to grade: ' + sub.reduce((s, a) => s + (a.pending_essays || 0), 0) + ')' : '') + '.'}</span>
+        <button type="button" class="btn${r.exam.showScore ? '' : ' primary'}" id="releaseBtn">${r.exam.showScore ? 'Hide scores' : 'Release scores to students'}</button></div>
+      ${r.exam.essays ? `<div class="panel" style="margin-bottom:16px"><div class="hd"><h3>Essays <span class="muted small">(${r.exam.essays} answer${r.exam.essays === 1 ? '' : 's'})</span></h3></div>
+        <p class="small" style="margin:0 0 8px">Grade the essays outside Exam Wizard (by hand, or with an AI such as Claude or ChatGPT and your rubric), then upload the points.
+          The sheet has a <b>code</b> per answer instead of names, so no student names go to an AI.</p>
+        <div class="row"><a class="btn" id="essaySheet" href="/api/teacher/exams/${id}/essays.csv">⬇ Essay grading sheet (CSV)</a>
+          <label class="btn" style="margin:0">⬆ Upload essay scores<input type="file" id="essayUpload" accept=".csv,text/csv" hidden></label></div></div>` : ''}
       <div class="statgrid" style="margin-bottom:16px">
         <div class="stat"><b>${sub.length}</b><span>Submitted</span></div>
         <div class="stat"><b>${avg === null ? '—' : avg + '%'}</b><span>Average</span></div>
@@ -1048,6 +1057,22 @@
       toast(c.checked ? 'Retake allowed: the student can open the exam again.' : 'Retake turned off');
     });
     $$('[data-answers]').forEach((b) => b.onclick = () => attemptDialog(id, b.dataset.answers));
+    $('#releaseBtn').onclick = async () => {
+      const on = !r.exam.showScore;
+      const go = async () => {
+        await api('/teacher/exams/' + id, { showScore: on });
+        toast(on ? 'Scores released: students now see their scores.' : 'Scores hidden from students.');
+        viewResults(id);
+      };
+      const left = sub.reduce((s, a) => s + (a.pending_essays || 0), 0);
+      if (!on || !left) return go();
+      dialog('Release scores now?', `<p style="margin-top:0">${left} essay${left === 1 ? ' is' : 's are'} not graded yet. Until you grade ${left === 1 ? 'it' : 'them'}, those students see a score without the essay points, marked "to be graded".</p>`,
+        { buttons: [{ label: 'Cancel' }, { label: 'Release now', primary: true, onClick: go }] });
+    };
+    if ($('#essayUpload')) $('#essayUpload').onchange = async (e) => {
+      const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+      essayUploadDialog(id, await f.text());
+    };
     if ($('#helperLinks')) $('#helperLinks').onclick = () => helperLinksDialog(id);
     if ($('#examDaySheet')) $('#examDaySheet').onclick = () => examDaySheet(id, r.offline);
     const off = $('[data-offfile]');
@@ -1220,6 +1245,26 @@
     return n;
   }
 
+  /** Upload of the essay grading sheet: a preview first, saved only with "Save". */
+  async function essayUploadDialog(examId, csv) {
+    let p;
+    try { p = await api('/teacher/exams/' + examId + '/essay-scores', { csv }); } catch (err) { toast(err.message, true); return; }
+    const fmt = (v) => (v === null ? '<span class="muted">not graded</span>' : v);
+    dialog('Upload essay scores: check before saving', `
+      <p style="margin-top:0"><b>${p.changes.length}</b> essay score${p.changes.length === 1 ? '' : 's'} will be saved${p.same ? ', ' + p.same + ' unchanged' : ''}${p.blank ? ', ' + p.blank + ' row' + (p.blank === 1 ? '' : 's') + ' without points (left as they are)' : ''}${p.notInFile ? ', ' + p.notInFile + ' essay' + (p.notInFile === 1 ? '' : 's') + ' not in the file' : ''}.</p>
+      ${p.problems.length ? '<div class="note bad small" style="margin-bottom:10px"><b>Not saved (' + p.problems.length + '):</b><br>' + p.problems.map(esc).join('<br>') + '</div>' : ''}
+      ${p.changes.length ? `<div class="tablewrap" style="max-height:50vh;overflow:auto"><table class="list" id="essayPreview"><thead><tr><th>Student</th><th>Question</th><th class="num">Before</th><th class="num">New</th><th>Comment</th></tr></thead><tbody>
+        ${p.changes.map((c) => `<tr><td class="nowrap">${esc(c.name)}</td><td class="small">${esc(c.question)}</td><td class="num">${fmt(c.before)}</td><td class="num"><b>${c.points}</b> / ${c.max}</td><td class="small">${esc(c.comment || '')}</td></tr>`).join('')}
+        </tbody></table></div>
+        <p class="small muted">Tip: look over the highest and lowest scores before saving. You can still change any score later in the student's Answers window.</p>` : ''}`, {
+      buttons: [{ label: 'Cancel' }].concat(p.changes.length ? [{ label: 'Save ' + p.changes.length + ' score' + (p.changes.length === 1 ? '' : 's'), primary: true, onClick: async () => {
+        const s = await api('/teacher/exams/' + examId + '/essay-scores', { csv, save: true });
+        toast('Saved ' + s.saved + ' essay score' + (s.saved === 1 ? '' : 's') + ' for ' + s.students + ' student' + (s.students === 1 ? '' : 's') + '.');
+        viewResults(examId);
+      } }] : []),
+    });
+  }
+
   async function attemptDialog(examId, attemptId) {
     const r = await api('/teacher/exams/' + examId + '/attempts/' + attemptId);
     const a = r.attempt;
@@ -1234,6 +1279,7 @@
         <div class="small muted">Answer</div><div class="a">${esc(x.student_answer) || '<span class="muted">(no answer)</span>'}</div>
         ${x.type !== 'ESSAY' ? `<div class="small" style="margin-top:6px">Correct answer: ${esc(x.correct_answer)} — ${x.is_correct ? '<span class="tag ok">Correct</span>' : '<span class="tag bad">Wrong</span>'}</div>`
           : (x.correct_answer ? '<div class="small muted" style="margin-top:6px">Model answer: ' + esc(x.correct_answer) + '</div>' : '')}
+        ${x.feedback ? '<div class="small" style="margin-top:6px"><b>Comment (grading sheet):</b> ' + esc(x.feedback) + '</div>' : ''}
         ${x.note ? `<div class="note warn small" style="margin-top:6px">⚠ ${esc(x.note)} <button type="button" class="btn small" data-give="${i}" data-max="${x.max_points}">Give full points</button></div>` : ''}
         <div class="row" style="margin-top:8px"><label for="pts${i}" style="margin:0">Points</label><input type="number" id="pts${i}" data-pts="${x.question_id}" min="0" max="${x.max_points}" step="0.5"
           value="${x.points_earned === null ? '' : x.points_earned}" style="width:90px"${x.type === 'ESSAY' && x.points_earned === null ? ' placeholder="grade"' : ''}> <span class="muted">/ ${x.max_points}</span></div></div>`).join('')

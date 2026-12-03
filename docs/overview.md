@@ -52,7 +52,9 @@ students. Time zone Asia/Manila. Students often use phones for everything except
 - **Several blanks in one FIB question** (`V = ____ V and I = ____ A`): the answer key has one entry per blank separated
   by ` ; ` (only split when the text has 2+ blanks); the editor shows one box per blank; students see the explanation on
   top and **one answer line per blank** (a) label = [box] unit), labels and units taken from the text around each
-  blank (`(a)`, `;`, `,`, `and`, `:` or a sentence end separate the parts; `EWQ.blankLines` in `public/exam/qtext.js`);
+  blank (`(a)`, `;`, `,`, `and`, `:` or a sentence end separate the parts; `EWQ.blankLines` in `public/exam/qtext.js`;
+  a written `(b)` starts a part only at the start or after `.` `:` `;` or a new line, so "with R from (b)" is text; a
+  blank without its own letter stays under the part above, and lines are lettered a), b) … only when none are written);
   the answer is stored as a JSON list; each correct blank earns points × 1/n (`blankCount`, `blankKeys` in `src/exam-core.js`).
 - **Math in questions** (KaTeX 0.16.11, MIT, kept on the site in `public/vendor/katex/`, woff2 fonts only, also cached for
   offline exams by `public/sw.js`): `$...$` in questions, choices and instructions is drawn on the exam page, preview,

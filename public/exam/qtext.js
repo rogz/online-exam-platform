@@ -138,9 +138,13 @@
         if (unit.trim().length > 24) { tail = after.replace(/^\s*[.,;]?\s*/, ''); unit = ''; }
       }
       unit = unit.replace(/(\s*(\band\b|,|;|then))+\s*$/i, '').trim();
-      lines.push({ tag: pend.tag || String.fromCharCode(97 + (k % 26)) + ')', lead: pend.lead, label: pend.label, unit });
+      lines.push({ tag: pend.tag, lead: pend.lead, label: pend.label, unit });
       pend = next;
     }
+    // a blank without its own letter belongs to the part above it ("(a) minimum = ____ V; maximum = ____ V");
+    // when no letters are written at all, the lines are lettered a), b), c) …
+    const written = lines.some((l) => l.tag);
+    lines.forEach((l, k) => { if (!l.tag) l.tag = written ? '' : String.fromCharCode(97 + (k % 26)) + ')'; });
     return { stem: first.stem, lines, tail: tail.trim() };
   }
 
@@ -190,8 +194,10 @@
     let stem = '', lead = before;
     const bm = mask(before);
     const er = /\(\s*([a-h]|i{1,3}|iv|vi{0,3}|ix|x|\d{1,2})\s*\)|(?:^|(?<=\s))([a-h]|\d{1,2})\)/gi;
+    // only a tag that starts a part counts: at the start, or after a sentence end, ":" or ";" or a new line.
+    // "(c) With R_adj from (b), …" → c); the "(b)" is a reference to part (b), not a new part
     let e, lastE = null;
-    while ((e = er.exec(bm))) lastE = e;
+    while ((e = er.exec(bm))) { if (/(^|[.;:?!\n])\s*$/.test(bm.slice(0, e.index))) lastE = e; }
     if (lastE && !tag) {
       tag = (lastE[1] || lastE[2]).toLowerCase() + ')';
       stem = before.slice(0, lastE.index); lead = before.slice(lastE.index + lastE[0].length);

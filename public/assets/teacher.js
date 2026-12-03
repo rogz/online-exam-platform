@@ -162,7 +162,11 @@
         <div class="bank-main"><div class="toolbar" style="margin-bottom:10px">
           <input type="search" id="qSearch" placeholder="Search text or ID…" aria-label="Search questions">
           <select id="qType" aria-label="Type"><option value="">All types</option>${Object.keys(TYPE).map((t) => `<option value="${t}">${TYPE[t]}</option>`).join('')}</select>
-          <select id="qTopic" aria-label="Topic"><option value="">All topics</option>${topics.map((t) => `<option>${esc(t)}</option>`).join('')}</select></div>
+          <select id="qTopic" aria-label="Topic"><option value="">All topics</option>${topics.map((t) => `<option>${esc(t)}</option>`).join('')}</select>
+          <select id="qAdded" aria-label="Date added"><option value="">Added: any time</option><option value="batch">Added: the latest batch</option><option value="today">Added: today</option>
+            <option value="7">Added: last 7 days</option><option value="30">Added: last 30 days</option><option value="day">Added on a date…</option></select>
+          <input type="date" id="qAddedDay" aria-label="Date added" hidden>
+          <select id="qSort" aria-label="Sort"><option value="">Sort: ID (A–Z)</option><option value="new">Sort: newest first</option><option value="old">Sort: oldest first</option></select></div>
         <div class="movebar" id="moveBar" hidden><b id="moveCount"></b> <label for="moveTo" class="sr-only">Move to folder</label>
           <select id="moveTo">${folderOptions(folders, null, '<option value="">Not in a folder</option>')}</select>
           <button type="button" class="btn small primary" id="moveBtn">Move</button> <button type="button" class="linkbtn small" id="clearSel">Clear selection</button></div>
@@ -227,9 +231,23 @@
         } }],
       });
     }
+    // Date added: "the latest batch" = questions added within 10 minutes of the newest one (one import, or one sitting)
+    const addedMs = (q) => new Date(q.createdAt).getTime() || 0;
+    const dayKey = (ms) => { const d = new Date(ms); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+    const addedOk = () => {
+      const v = $('#qAdded').value;
+      if (!v) return () => true;
+      if (v === 'batch') { const newest = Math.max(0, ...qs.map(addedMs)); return (q) => addedMs(q) >= newest - 10 * 60000; }
+      if (v === 'today') { const k = dayKey(Date.now()); return (q) => dayKey(addedMs(q)) === k; }
+      if (v === 'day') { const k = $('#qAddedDay').value; return (q) => !k || dayKey(addedMs(q)) === k; }
+      const since = Date.now() - Number(v) * 86400000;
+      return (q) => addedMs(q) >= since;
+    };
     const listed = () => {
-      const s2 = $('#qSearch').value.trim().toLowerCase(), t = $('#qType').value, tp = $('#qTopic').value;
-      return qs.filter((q) => inFolder(folders, q, currentFolder) && (!t || q.type === t) && (!tp || q.topic === tp) && (!s2 || q.code.toLowerCase().includes(s2) || q.text.toLowerCase().includes(s2)));
+      const s2 = $('#qSearch').value.trim().toLowerCase(), t = $('#qType').value, tp = $('#qTopic').value, added = addedOk(), sort = $('#qSort').value;
+      const rows = qs.filter((q) => inFolder(folders, q, currentFolder) && (!t || q.type === t) && (!tp || q.topic === tp) && added(q) && (!s2 || q.code.toLowerCase().includes(s2) || q.text.toLowerCase().includes(s2)));
+      if (sort) rows.sort((a, b) => (sort === 'new' ? addedMs(b) - addedMs(a) : addedMs(a) - addedMs(b)) || a.code.localeCompare(b.code));
+      return rows;
     };
     function syncMoveBar() {
       $('#moveBar').hidden = !selected.size;
@@ -241,7 +259,7 @@
       const rows = listed();
       const showFolder = currentFolder === 'all';
       $('#qRows').innerHTML = rows.length ? rows.map((q) => `<tr><td><input type="checkbox" data-sel="${q.id}"${selected.has(q.id) ? ' checked' : ''} aria-label="Select ${esc(q.code)}"></td>
-        <td class="nowrap">${esc(q.code)}</td><td><span class="tag">${TYPE_SHORT[q.type]}</span></td>
+        <td class="nowrap">${esc(q.code)}${q.createdAt ? `<div class="small muted" title="Added ${esc(App.fmtDate(q.createdAt))}">${esc(new Date(q.createdAt).toLocaleDateString([], { month: 'short', day: 'numeric', year: new Date(q.createdAt).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' }))}</div>` : ''}</td><td><span class="tag">${TYPE_SHORT[q.type]}</span></td>
         <td class="qtext">${q.imageId || q.imageUrl ? '🖼 ' : ''}${esc(q.text.length > 200 ? q.text.slice(0, 200) + '…' : q.text)}
           ${q.type === 'MC' ? '<div class="choices">' + q.choices.map((c, i) => String.fromCharCode(65 + i) + '. ' + esc(c)).join(' &nbsp; ') + '</div>' : ''}
           ${showFolder && q.folderId ? '<div class="small muted">📁 ' + esc(folderPath(folders, q.folderId)) + '</div>' : ''}
@@ -254,7 +272,8 @@
       $$('[data-sel]').forEach((c) => c.onchange = () => { if (c.checked) selected.add(c.dataset.sel); else selected.delete(c.dataset.sel); syncMoveBar(); });
       syncMoveBar();
     }
-    ['qSearch', 'qType', 'qTopic'].forEach((id) => $('#' + id).addEventListener('input', draw));
+    ['qSearch', 'qType', 'qTopic', 'qAdded', 'qAddedDay', 'qSort'].forEach((id) => $('#' + id).addEventListener('input', draw));
+    $('#qAdded').addEventListener('input', () => { $('#qAddedDay').hidden = $('#qAdded').value !== 'day'; if (!$('#qAddedDay').hidden && !$('#qAddedDay').value) $('#qAddedDay').value = dayKey(Date.now()); draw(); });
     $('#qAll').onchange = (e) => { listed().forEach((q) => (e.target.checked ? selected.add(q.id) : selected.delete(q.id))); draw(); };
     $('#clearSel').onclick = () => { selected.clear(); draw(); };
     $('#moveBtn').onclick = async () => {

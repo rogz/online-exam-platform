@@ -165,6 +165,20 @@ fs.mkdirSync(SHOTS, { recursive: true });
   ok(!(await teacher.isVisible('.folder:has-text("Units")')), 'a folded folder stays folded after a reload');
   await teacher.click('#openAll'); await teacher.waitForSelector('.folder:has-text("Units")');
   ok(true, 'Open all shows every folder again');
+  // date added: the latest batch, today, last 7 days; newest first; the date shows under the ID
+  await db.query(`UPDATE questions SET created_at = now() - interval '3 days' WHERE code NOT IN ('H-1', 'H-2')`);
+  await teacher.reload(); await teacher.waitForSelector('#qAdded');
+  const qCount = () => teacher.evaluate(() => document.querySelectorAll('#qRows [data-sel]').length);
+  await teacher.selectOption('#qAdded', 'batch');
+  ok(await qCount() === 2 && (await teacher.textContent('#qRows')).includes('H-1'), 'filter "Added: the latest batch" shows only the questions just added (2)');
+  await teacher.selectOption('#qAdded', 'today'); const qToday = await qCount();
+  await teacher.selectOption('#qAdded', '7'); const qWeek = await qCount();
+  ok(qToday === 2 && qWeek === 6, 'filters "today" and "last 7 days" (' + qToday + ', ' + qWeek + ')');
+  await teacher.selectOption('#qAdded', 'day'); await teacher.fill('#qAddedDay', new Date(Date.now() - 3 * 86400000).toLocaleDateString('en-CA'));
+  ok(await qCount() === 4, 'filter "Added on a date" (' + await qCount() + ')');
+  await teacher.selectOption('#qAdded', ''); await teacher.selectOption('#qSort', 'new');
+  ok((await teacher.textContent('#qRows tr:first-child td:nth-child(2)')).startsWith('H-'), 'sort: newest first, with the date added under each ID');
+  await teacher.selectOption('#qSort', '');
   await shot(teacher, '04-question-bank');
 
   // exam

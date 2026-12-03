@@ -357,7 +357,7 @@ async function saveQuestion(teacherId, q, id) {
                  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`, [...vals, teacherId]);
 }
 
-const questionOut = (r) => Object.assign(core.questionFromRow(r), { problems: core.validateQuestion(core.questionFromRow(r)), updatedAt: r.updated_at, folderId: r.folder_id || null });
+const questionOut = (r) => Object.assign(core.questionFromRow(r), { problems: core.validateQuestion(core.questionFromRow(r)), updatedAt: r.updated_at, createdAt: r.created_at, folderId: r.folder_id || null });
 
 // ───────── Question folders ─────────
 

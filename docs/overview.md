@@ -128,6 +128,15 @@ students. Time zone Asia/Manila. Students often use phones for everything except
   checks every 8–20 min (first after 3–10) give 20 s to show the face (`FACE_CHECK` otherwise), with a small snapshot when
   snapshots are on. Keys/clicks while no hands are visible or the fingertips don't move are logged with the `note`
   action (`INPUT_NO_HANDS` / `INPUT_HANDS_STILL`, at most 30, never a warning) and shown in Results as "🖐 … to check".
+- **Grade sheet (class record)** per class (Classes → 📊 Grades, `#grades/<classId>`, `public/assets/grades.js`), modelled on
+  the owner's Excel class record (MAIN FORMAT): categories with weights; items with code, CO, ILO and number of items;
+  typed scores (`grade_entries`, saved as you type) or scores from a linked exam of the class (best SUBMITTED attempt
+  scaled to the item's number of items; VOIDED counts 0). Category points = total/max×100×weight; total weighted
+  points → equivalent grade from a table per class (default 96.72→1.0 … 70→3.0, INC from 65, else 5.0) and
+  PASSED/INC/FAILED; CQI block: passing score (70%), no./% passed per item, CO attainment (avg % passed per CO per
+  category, weighted by category), grade distribution, INC count (`src/grades.js`). Setup in `classes.grade_config`,
+  "Also use this setup for" copies it to other sections (without exam links). Download Excel: `src/xlsx.js` (a small
+  xlsx writer, formulas included; checked with LibreOffice). Teacher-only; no summary sheet across sections (owner's choice).
 - **Help this student** (Results → Answers, for an attempt not submitted): extra time / **Let them continue** after a
   void or a crash (same questions, the server's saved answers come back; the student reopens within 30 min,
   `resume_until`), **Submit these answers** (the draft saved on the server), **Upload an answer file** (the student's

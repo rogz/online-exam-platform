@@ -811,6 +811,56 @@ fs.mkdirSync(SHOTS, { recursive: true });
   await student.unroute('**/exam/camera.js');
   await student.goto(BASE + '/student');
 
+  // ── Grade sheet (class record): columns, typed scores, an exam column, grades, CQI, Excel ──
+  const gsRow = await dbOne(`SELECT x.id AS exam_id, x.class_id, a.student_id, a.score, a.max_score FROM attempts a JOIN exams x ON x.id = a.exam_id
+     WHERE a.status = 'SUBMITTED' AND a.max_score > 0 ORDER BY a.submitted_at LIMIT 1`);
+  const gsClass = gsRow.class_id, gsStudent = gsRow.student_id;
+  await teacher.goto(BASE + '/teacher#classes'); await teacher.waitForSelector(`a[href="#grades/${gsClass}"]`);
+  await teacher.click(`a[href="#grades/${gsClass}"]`); await teacher.waitForSelector('#gsSetup');
+  ok((await teacher.textContent('.panel')).includes('Set up columns'), 'each class has a grade sheet; a new one asks to set up its columns');
+  // set up like the class record: Quizzes 5% (Q1 typed, Q2 from an exam), Major Exams 95% (E1 typed)
+  const gsCfg = { categories: [
+    { id: 'cq', name: 'Quizzes', weight: 5, items: [{ id: 'q1', code: 'QILO1', co: 'CO1', ilo: 'ILO1', max: 10 }, { id: 'q2', code: 'QILO2', co: 'CO2', ilo: 'ILO2', max: 10, examId: gsRow.exam_id }] },
+    { id: 'ce', name: 'Major Exams', weight: 95, items: [{ id: 'e1', code: 'E1', co: 'CO1', ilo: 'ILO1-6', max: 100 }] }] };
+  const gsOthers = await teacher.evaluate(async (id) => (await (await fetch('/api/teacher/classes/' + id + '/grades')).json()).otherClasses, gsClass);
+  const gsSaved = await teacher.evaluate(async ([id, cfg, to]) => (await (await fetch('/api/teacher/classes/' + id + '/grades/config', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+    body: JSON.stringify({ config: cfg, copyTo: to }) })).json()), [gsClass, gsCfg, gsOthers.slice(0, 1).map((o) => o.id)]);
+  ok(gsSaved.ok && gsSaved.copied === (gsOthers.length ? 1 : 0), 'the setup is saved (and can be copied to other sections)');
+  if (gsOthers.length) {
+    const gsCp = await dbOne('SELECT grade_config FROM classes WHERE id = $1', [gsOthers[0].id]);
+    ok(gsCp.grade_config && gsCp.grade_config.categories.length === 2 && gsCp.grade_config.categories[0].items[1].examId === null, 'a copied setup keeps the columns, without the exam link (exams are per class)');
+  }
+  await teacher.goto(BASE + '/teacher#classes'); await teacher.goto(BASE + '/teacher#grades/' + gsClass); await teacher.waitForSelector('table.gs');
+  const gsExamCell = await teacher.textContent(`tr[data-sid="${gsStudent}"] td.gs-exam`);
+  const gsExpected = Math.round(Number(gsRow.score) / Number(gsRow.max_score) * 10 * 100) / 100;
+  ok(Number(gsExamCell) === gsExpected, 'the exam column fills in by itself from the student\'s submitted attempt, scaled to the number of items (' + gsExamCell + ')');
+  // type Q1 = 8 and E1 = 90 for that student; Enter moves down; the computed columns update
+  await teacher.fill(`tr[data-sid="${gsStudent}"] input[data-item="q1"]`, '8');
+  await teacher.fill(`tr[data-sid="${gsStudent}"] input[data-item="e1"]`, '90');
+  await teacher.waitForFunction(() => document.querySelector('#gsSave').textContent.includes('Saved'));
+  const gsWant = Math.round(((8 + gsExpected) / 20 * 100 * 0.05 + 90 / 100 * 100 * 0.95) * 100) / 100;
+  const gsShown = await teacher.textContent(`tr[data-sid="${gsStudent}"] .gs-total`);
+  ok(Number(gsShown) === gsWant, 'typed scores are saved and the total weighted points are worked out like the Excel record (' + gsShown + ')');
+  const gsGrade = await teacher.textContent(`tr[data-sid="${gsStudent}"] .gs-grade`);
+  const gl = [[96.72, '1.0'], [93.38, '1.25'], [90.04, '1.5'], [86.7, '1.75'], [83.36, '2.0'], [80.02, '2.25'], [76.68, '2.5'], [73.34, '2.75'], [70, '3.0']].find(([m]) => gsWant >= m);
+  ok(gsGrade === (gl ? gl[1] : gsWant >= 65 ? 'INC' : '5.0'), 'the equivalent grade uses the class record\'s table (' + gsGrade + ')');
+  ok(Number((await dbOne(`SELECT score FROM grade_entries WHERE class_id = $1 AND student_id = $2 AND item_id = 'q1'`, [gsClass, gsStudent])).score) === 8, 'the typed score is stored');
+  await teacher.fill(`tr[data-sid="${gsStudent}"] input[data-item="q1"]`, '15');
+  ok((await teacher.textContent('#gsSave')).includes('from 0 to 10') && await teacher.evaluate((sid) => document.querySelector(`tr[data-sid="${sid}"] input[data-item="q1"]`).classList.contains('bad'), gsStudent),
+    'a score above the number of items is refused');
+  await teacher.fill(`tr[data-sid="${gsStudent}"] input[data-item="q1"]`, '8');
+  await shot(teacher, '27-grade-sheet');
+  await teacher.click('#gsSetup'); await teacher.waitForSelector('.gs-catbox');
+  ok((await teacher.$$eval('.gs-catbox', (b) => b.length)) === 2 && await teacher.isVisible('select[data-f="exam"]'), 'the setup window lists the categories and their items, each with CO, ILO, number of items and where the scores come from');
+  await shot(teacher, '27b-grade-setup');
+  await teacher.locator('.overlay').last().locator('.ft .btn').first().click();
+  // CQI and Excel
+  const gsData = await teacher.evaluate(async (id) => (await (await fetch('/api/teacher/classes/' + id + '/grades')).json()).result.cqi, gsClass);
+  ok(gsData.items.e1.passingScore === 70 && gsData.items.e1.passed >= 1 && gsData.coAttainment.some((c) => c.co === 'CO1'), 'the CQI block: passing score, students passed, CO attainment');
+  const gsXl = await teacher.evaluate(async (id) => { const r = await fetch('/api/teacher/classes/' + id + '/grades.xlsx'); const b = new Uint8Array(await r.arrayBuffer());
+    return { status: r.status, type: r.headers.get('content-type'), pk: b[0] === 0x50 && b[1] === 0x4b, sheet: new TextDecoder('latin1').decode(b).includes('xl/worksheets/sheet1.xml') }; }, gsClass);
+  ok(gsXl.status === 200 && gsXl.pk && gsXl.sheet && gsXl.type.includes('spreadsheetml'), 'Download Excel gives a real .xlsx file');
+
   // ── Tab/window warnings: 2 allowed, the 3rd time away voids; staying away over 1 minute voids ──
   const mkExam = async (title, options) => teacher.evaluate(async ([title, options]) => {
     const post = async (u, b) => (await fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify(b) })).json();

@@ -27,7 +27,7 @@
   // ───────── router ─────────
   async function route() {
     const [name, id, extra] = (location.hash.replace(/^#/, '') || 'classes').split('/');
-    $$('.sidenav a[data-view]').forEach((a) => a.classList.toggle('on', a.dataset.view === name || (name === 'exam' || name === 'results') && a.dataset.view === 'exams'));
+    $$('.sidenav a[data-view]').forEach((a) => a.classList.toggle('on', a.dataset.view === name || (name === 'exam' || name === 'results') && a.dataset.view === 'exams' || name === 'grades' && a.dataset.view === 'classes'));
     view.innerHTML = '<div class="empty">Loading…</div>';
     try {
       if (name === 'classes') await viewClasses();
@@ -42,6 +42,7 @@
       else if (name === 'exams') await viewExams();
       else if (name === 'exam') await viewExamEditor(id);
       else if (name === 'results') await viewResults(id);
+      else if (name === 'grades') await window.GradeSheet.show(view, id);
       else if (name === 'account') await viewAccount();
       else location.hash = '#classes';
     } catch (e) {
@@ -64,6 +65,7 @@
           <button type="button" class="btn small" data-copy="${esc(c.join_code)}">Copy code</button>
           <button type="button" class="btn small" data-copy="${esc(location.origin + '/join/' + c.join_code)}" title="Post this link (e.g. in Google Classroom): students who open it join this class">Copy join link</button></div></div>
       <div class="row"><button type="button" class="btn small" data-students="${c.id}">Students</button>
+        <a class="btn small" href="#grades/${c.id}" title="The class record: scores, weighted points and grades">📊 Grades</a>
         <button type="button" class="btn small" data-edit="${c.id}">Edit</button>
         ${c.archived ? `<button type="button" class="btn small primary" data-carchive="${c.id}" data-to="0">Restore</button>` : `<button type="button" class="btn small ghost" data-carchive="${c.id}" data-to="1" title="Hide this class from students (e.g. at the end of the semester)">Archive</button>`}</div></div>`;
     view.innerHTML = `<div class="stack">

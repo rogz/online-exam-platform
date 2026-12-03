@@ -312,3 +312,15 @@ CREATE TABLE IF NOT EXISTS password_resets (
 
 -- Archived exams are moved to the teacher's Archived list (students still see their own past results).
 ALTER TABLE exams ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT false;
+
+-- Grade sheet (class record) per class: the setup (categories, items with CO/ILO codes, weights, grade table) and the
+-- scores typed in by the teacher. Scores of linked Exam Wizard exams are read from the attempts.
+ALTER TABLE classes ADD COLUMN IF NOT EXISTS grade_config jsonb;
+CREATE TABLE IF NOT EXISTS grade_entries (
+  class_id   uuid NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+  student_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  item_id    text NOT NULL,
+  score      double precision,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (class_id, student_id, item_id)
+);

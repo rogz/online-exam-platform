@@ -267,6 +267,31 @@ table.list.exams tr.grouprow td { background: var(--panel-alt); padding: 0; bord
 table.exams tr[hidden] { display: none !important; }
 @media (max-width: 760px) { table.exams tr.grouprow { padding: 0; } table.exams tr.grouprow td { padding: 0; } }
 
+/* Grade sheet (class record) */
+.gs-wrap { overflow: auto; max-height: 70vh; border: 1px solid var(--line); border-radius: 4px; }
+table.gs { border-collapse: separate; border-spacing: 0; font-size: 12.5px; }
+table.gs th, table.gs td { border-right: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); padding: 4px 6px; text-align: center; white-space: nowrap; background: var(--panel); }
+table.gs thead th { background: var(--panel-alt); font-weight: 600; position: sticky; z-index: 2; }
+table.gs thead tr:nth-child(1) th { top: 0; } table.gs thead tr:nth-child(2) th { top: 27px; } table.gs thead tr:nth-child(3) th { top: 54px; } table.gs thead tr:nth-child(4) th { top: 81px; } table.gs thead tr:nth-child(5) th { top: 108px; }
+table.gs .gs-left { position: sticky; z-index: 1; text-align: left; }
+table.gs .gs-no { left: 0; min-width: 34px; } table.gs .gs-id { left: 34px; min-width: 90px; } table.gs .gs-name { left: 124px; min-width: 190px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; border-right: 2px solid var(--line); }
+table.gs th.gs-lab { left: 0; z-index: 3; font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .2px; border-right: 2px solid var(--line); }
+table.gs thead th.gs-lab { z-index: 4; }
+table.gs .gs-cat { color: var(--accent); text-transform: uppercase; letter-spacing: .3px; border-left: 2px solid var(--line); }
+table.gs .gs-sum { background: var(--panel-alt); font-weight: 600; }
+table.gs .gs-w { border-right: 2px solid var(--line); }
+table.gs .gs-fin { background: var(--select); font-weight: 700; min-width: 80px; white-space: normal; }
+table.gs td.gs-exam { background: #eef4fb; }
+.gs-exam-key { background: #eef4fb; padding: 0 4px; border-radius: 3px; }
+table.gs input.gs-in { width: 58px; padding: 3px 4px; text-align: center; font-size: 12.5px; }
+table.gs input.gs-in.bad { border-color: var(--bad); background: var(--bad-bg); }
+table.gs tfoot td, table.gs tfoot th { background: var(--panel-alt); font-weight: 600; }
+.warn-text { color: var(--warn); }
+.gs-catbox { margin-bottom: 12px; }
+.gs-catbox .gs-items td { padding: 4px 6px; }
+.gs-scale { display: grid; gap: 4px; }
+[data-theme="dark"] table.gs td.gs-exam, [data-theme="dark"] .gs-exam-key { background: #172638; }
+
 /* Exam editor: security level */
 .seclevels { margin-bottom: 8px; }
 .secsum ul { margin: 4px 0 6px 18px; padding: 0; }

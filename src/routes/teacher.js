@@ -188,6 +188,92 @@ router.post('/classes/:id', async (req, res) => {
   res.json({ ok: true, class: await db.one('SELECT * FROM classes WHERE id = $1', [c.id]) });
 });
 
+// ───────── Grade sheet (class record) ─────────
+const gradesLib = require('../grades');
+
+/** Everything the grade sheet needs: setup, students, linked exams, scores (typed + from exams) and the results. */
+async function gradeSheet(c) {
+  const cfg = c.grade_config ? gradesLib.normalizeConfig(c.grade_config) : gradesLib.defaultConfig();
+  const students = await db.many(
+    `SELECT u.id, u.name, u.student_no, u.email FROM enrollments e JOIN users u ON u.id = e.student_id WHERE e.class_id = $1 ORDER BY u.name`, [c.id]);
+  const exams = await db.many(`SELECT id, title FROM exams WHERE class_id = $1 AND NOT archived ORDER BY created_at`, [c.id]);
+  const scores = {}, fromExam = {};
+  students.forEach((s) => { scores[s.id] = {}; fromExam[s.id] = {}; });
+  (await db.many('SELECT student_id, item_id, score FROM grade_entries WHERE class_id = $1', [c.id])).forEach((e) => {
+    if (scores[e.student_id] && e.score !== null) scores[e.student_id][e.item_id] = Number(e.score);
+  });
+  // linked exams: the student's best submitted attempt, scaled to the item's number of items; a voided attempt counts 0
+  const linked = cfg.categories.flatMap((cat) => cat.items.filter((it) => it.examId));
+  if (linked.length) {
+    const atts = await db.many(`SELECT exam_id, student_id, status, score, max_score FROM attempts WHERE exam_id = ANY($1::uuid[]) AND status IN ('SUBMITTED', 'VOIDED')`,
+      [[...new Set(linked.map((it) => it.examId))]]);
+    linked.forEach((it) => {
+      students.forEach((s) => {
+        const mine2 = atts.filter((a) => a.exam_id === it.examId && a.student_id === s.id);
+        if (!mine2.length) return;
+        const best = Math.max(...mine2.map((a) => (a.status === 'VOIDED' || !(Number(a.max_score) > 0) ? 0 : Number(a.score || 0) / Number(a.max_score))));
+        scores[s.id][it.id] = Math.round(best * it.max * 100) / 100;
+        fromExam[s.id][it.id] = mine2.every((a) => a.status === 'VOIDED') ? 'voided' : 'exam';
+      });
+    });
+  }
+  const result = gradesLib.compute(cfg, students, scores);
+  return { config: cfg, students, exams, scores, fromExam, result };
+}
+
+router.get('/classes/:id/grades', async (req, res) => {
+  const c = await mine('classes', req.params.id, req.user.id, 'Class');
+  const sheet = await gradeSheet(c);
+  const others = await db.many('SELECT id, name, section FROM classes WHERE teacher_id = $1 AND id <> $2 AND NOT archived ORDER BY name, section', [req.user.id, c.id]);
+  res.json(Object.assign({ ok: true, class: { id: c.id, name: c.name, section: c.section, configured: !!c.grade_config }, otherClasses: others }, sheet));
+});
+
+router.post('/classes/:id/grades/config', async (req, res) => {
+  const c = await mine('classes', req.params.id, req.user.id, 'Class');
+  const cfg = gradesLib.normalizeConfig(req.body && req.body.config);
+  const own = new Set((await db.many('SELECT id FROM exams WHERE class_id = $1', [c.id])).map((x) => x.id));
+  cfg.categories.forEach((cat) => cat.items.forEach((it) => { if (it.examId && !own.has(it.examId)) it.examId = null; })); // only this class's exams
+  await db.query('UPDATE classes SET grade_config = $1 WHERE id = $2', [JSON.stringify(cfg), c.id]);
+  // copy the setup to other sections (exam links are per class, so they are not copied)
+  const to = Array.isArray(req.body.copyTo) ? req.body.copyTo.filter(isUuid).slice(0, 30) : [];
+  let copied = 0;
+  for (const id of to) {
+    const o = await db.one('SELECT id FROM classes WHERE id = $1 AND teacher_id = $2', [id, req.user.id]);
+    if (!o) continue;
+    const copy = JSON.parse(JSON.stringify(cfg));
+    copy.categories.forEach((cat) => cat.items.forEach((it) => { it.examId = null; }));
+    await db.query('UPDATE classes SET grade_config = $1 WHERE id = $2', [JSON.stringify(copy), o.id]);
+    copied++;
+  }
+  res.json(Object.assign({ ok: true, copied }, await gradeSheet(await db.one('SELECT * FROM classes WHERE id = $1', [c.id]))));
+});
+
+router.post('/classes/:id/grades/scores', async (req, res) => {
+  const c = await mine('classes', req.params.id, req.user.id, 'Class');
+  const changes = Array.isArray(req.body && req.body.changes) ? req.body.changes.slice(0, 2000) : [];
+  const enrolled = new Set((await db.many('SELECT student_id FROM enrollments WHERE class_id = $1', [c.id])).map((r) => r.student_id));
+  await db.tx(async (t) => {
+    for (const ch of changes) {
+      if (!ch || !enrolled.has(ch.studentId) || typeof ch.itemId !== 'string' || !/^[\w-]{1,40}$/.test(ch.itemId)) continue;
+      const v = ch.score === null || ch.score === '' || ch.score === undefined ? null : Number(ch.score);
+      if (v !== null && !Number.isFinite(v)) continue;
+      if (v === null) await t.query('DELETE FROM grade_entries WHERE class_id = $1 AND student_id = $2 AND item_id = $3', [c.id, ch.studentId, ch.itemId]);
+      else await t.query(`INSERT INTO grade_entries (class_id, student_id, item_id, score) VALUES ($1,$2,$3,$4)
+          ON CONFLICT (class_id, student_id, item_id) DO UPDATE SET score = EXCLUDED.score, updated_at = now()`, [c.id, ch.studentId, ch.itemId, v]);
+    }
+  });
+  const sheet = await gradeSheet(c);
+  res.json({ ok: true, result: sheet.result, scores: sheet.scores, fromExam: sheet.fromExam });
+});
+
+router.get('/classes/:id/grades.xlsx', async (req, res) => {
+  const c = await mine('classes', req.params.id, req.user.id, 'Class');
+  const sheet = await gradeSheet(c);
+  const buf = require('../xlsx').gradeWorkbook(c, sheet);
+  const name = (c.name + (c.section ? ' ' + c.section : '') + ' grades').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'grades';
+  res.set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').set('Content-Disposition', 'attachment; filename="' + name + '.xlsx"').send(buf);
+});
+
 router.get('/classes/:id/students', async (req, res) => {
   const c = await mine('classes', req.params.id, req.user.id, 'Class');
   res.json({ ok: true, students: (await db.many(

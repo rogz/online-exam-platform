@@ -42,7 +42,11 @@ students. Time zone Asia/Manila. Students often use phones for everything except
   `topicBase()`, saved as `{topic, count, group: true, type}`; a topic pick can be limited to one type), and/or **per question
   type** (e.g. 10 MC + 5 TF; taken from the questions not already picked by topic); optional **Points** override for
   the exam (same points for all, or per type, or per topic; the bank isn't changed) so random sets have equal totals;
-  shuffle questions/choices;
+  shuffle questions/choices; optional **parts by question type** (`options.parts` = [{ title, instructions, types }],
+  `normParts`/`partIndex`/`byParts` in `src/exam-core.js`: questions ordered part by part, shuffled inside a part, a
+  type in no part goes in the last; each student question has `part`; `EWQ.partsOf`/`partHeadEl` in qtext.js draw the
+  part heading and restart the numbering on the exam page and the preview; Results/CSV/answers window show a score per
+  part from `responses.type`); a separate timer per part is not built (maybe later);
   show score; all on one page or **one at a time** (optional no going back, time per question); allowed devices
   (computer / computer or tablet / any); camera (off / at start / throughout) with preview; advanced settings
   (below). **Preview** (try it as a student, check answers against the key, problems flagged, Edit links),

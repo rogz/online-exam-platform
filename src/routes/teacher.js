@@ -706,6 +706,10 @@ router.get('/exams/:id/results', async (req, res) => {
        FROM attempts a JOIN users u ON u.id = a.student_id WHERE a.exam_id = $1 ORDER BY u.name, a.started_at`, [x.id]);
   attempts.forEach((a) => { a.avatarUrl = auth.avatarUrl(a.student_id, a.avatar_updated); });
   const xo = core.examOptions(x.options);
+  if (xo.parts.length) {
+    const ps = await partScores(x, xo);
+    attempts.forEach((a) => { a.part_scores = ps.get(a.id) || null; });
+  }
   const overdueMs = xo.submitGraceSeconds * 1000 + (xo.keepGoingOffline ? xo.offlineSubmitMinutes * 60000 : 0) + 120000;
   attempts.forEach((a) => {
     // time ran out (and the late-sending window too) without a submit: the student closed the page or lost the device
@@ -748,7 +752,7 @@ router.get('/exams/:id/preview', async (req, res) => {
   const { x, exam, pool } = await previewPool(req);
   const asStudent = req.query.mode === 'student';
   const seed = 'preview:' + str(req.query.seed, 40);
-  const qs = asStudent ? core.attemptQuestions(exam, pool, seed) : pool;
+  const qs = asStudent ? core.attemptQuestions(exam, pool, seed) : core.byParts(exam, pool, null);
   const cls = await db.one('SELECT name, section FROM classes WHERE id = $1', [x.class_id]);
   res.json({
     ok: true,
@@ -756,7 +760,7 @@ router.get('/exams/:id/preview', async (req, res) => {
       id: x.id, title: exam.title, instructions: exam.instructions, published: x.published,
       className: cls ? cls.name + (cls.section ? ' — ' + cls.section : '') : '',
       timeLimitMinutes: exam.limitMin, displayMode: exam.displayMode, allowBack: exam.allowBack, faceMode: exam.faceMode,
-      hasPassword: !!exam.password, poolSize: pool.length, summary: core.setSummary(exam, pool),
+      hasPassword: !!exam.password, poolSize: pool.length, summary: core.setSummary(exam, pool), parts: exam.options.parts,
     },
     questions: qs.map((q) => {
       const p = core.publicQuestion(q, asStudent ? exam : Object.assign({}, exam, { shuffleChoices: false }), seed);
@@ -787,7 +791,7 @@ router.get('/exams/:id/attempts/:aid', async (req, res) => {
                            WHERE a.id = $1 AND a.exam_id = $2`, [req.params.aid, x.id]);
   if (!a) throw fail(404, 'NOT_FOUND', 'Attempt not found.');
   res.json({
-    ok: true, attempt: a,
+    ok: true, attempt: a, parts: core.examOptions(x.options).parts,
     responses: await db.many('SELECT * FROM responses WHERE attempt_id = $1 ORDER BY position', [a.id]),
     events: await db.many('SELECT * FROM violations WHERE attempt_id = $1 ORDER BY at', [a.id]),
     snapshots: await db.many('SELECT id, event, kind, mime, bytes, secs, at FROM attempt_snapshots WHERE attempt_id = $1 ORDER BY at', [a.id]),
@@ -896,8 +900,24 @@ router.post('/exams/:id/attempts/:aid', async (req, res) => {
   res.json({ ok: true, attempt: await db.one('SELECT * FROM attempts WHERE id = $1', [a.id]) });
 });
 
+/** Score per part for each attempt of the exam: Map attemptId → [{ title, score, max, toGrade }]. */
+async function partScores(x, xo) {
+  const rows = await db.many(`SELECT r.attempt_id, r.type, COALESCE(sum(r.points_earned), 0) AS score, sum(r.max_points) AS max,
+      count(*) FILTER (WHERE r.points_earned IS NULL)::int AS to_grade
+      FROM responses r JOIN attempts a ON a.id = r.attempt_id WHERE a.exam_id = $1 GROUP BY r.attempt_id, r.type`, [x.id]);
+  const out = new Map();
+  const ex = { options: xo };
+  rows.forEach((r) => {
+    if (!out.has(r.attempt_id)) out.set(r.attempt_id, xo.parts.map((p) => ({ title: p.title, score: 0, max: 0, toGrade: 0 })));
+    const p = out.get(r.attempt_id)[core.partIndex(ex, r.type)];
+    p.score = Math.round((p.score + Number(r.score)) * 100) / 100; p.max = Math.round((p.max + Number(r.max)) * 100) / 100; p.toGrade += r.to_grade;
+  });
+  return out;
+}
+
 router.get('/exams/:id/export.csv', async (req, res) => {
   const x = await mine('exams', req.params.id, req.user.id, 'Exam');
+  const xo = core.examOptions(x.options);
   let out;
   if (req.query.detail) {
     const rows = await db.many(`SELECT u.name, u.student_no, u.email, a.status, r.position, r.type, r.question_text, r.student_answer, r.correct_answer, r.is_correct, r.points_earned, r.max_points, r.note
@@ -910,6 +930,16 @@ router.get('/exams/:id/export.csv', async (req, res) => {
     out = [['Student', 'Student No.', 'Email', 'Status', 'Score', 'Max', 'Percent', 'Essays to grade', 'Started', 'Submitted', 'Late', 'Void reason', 'Warnings', 'Reconnects', 'Device', 'Retake', 'Offline (min)', 'Sent after the internet came back']]
       .concat(rows.map((r) => [r.name, r.student_no, r.email, r.status, r.score, r.max_score, r.percent, r.pending_essays, r.started_at, r.submitted_at,
         r.late ? 'Yes' : '', r.void_reason, r.warnings, r.reconnects, r.device, r.is_retake ? 'Yes' : '', Math.round(Number(r.offline_ms || 0) / 60000), r.sent_late ? 'Yes' : '']));
+    if (xo.parts.length) {
+      // a score column per part (and its maximum) after "Percent"
+      const ps = await partScores(x, xo);
+      const at = out[0].indexOf('Percent') + 1;
+      out[0].splice(at, 0, ...xo.parts.flatMap((p) => [p.title, p.title + ' (max)']));
+      rows.forEach((r, i) => {
+        const s = ps.get(r.id);
+        out[i + 1].splice(at, 0, ...xo.parts.flatMap((p, k) => (s ? [s[k].score, s[k].max] : ['', ''])));
+      });
+    }
   }
   const name = x.title.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'exam';
   res.set('Content-Type', 'text/csv; charset=utf-8').set('Content-Disposition', `attachment; filename="${name}${req.query.detail ? '-answers' : '-results'}.csv"`).send(toCsv(out));

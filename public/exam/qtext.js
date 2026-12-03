@@ -247,5 +247,41 @@
     return { stem: b.stem, el: box, inputs };
   }
 
-  window.EWQ = { render, setText, hasMath, autoMath, blankLines, blankLinesEl, BLANK };
+  // ── Parts (Part I: multiple choice, Part II: fill in the blank …) ──
+
+  const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+  /**
+   * The parts of the questions as given (each question has q.part when the exam has parts), or null.
+   * { list: [{ title, short, instructions, count, points, first }], at: [{ group, n }] } — n restarts at 1 in each part.
+   */
+  function partsOf(questions, parts) {
+    if (!Array.isArray(parts) || !parts.length || !(questions || []).some((q) => typeof q.part === 'number')) return null;
+    const list = [], at = [];
+    questions.forEach((q, i) => {
+      const p = typeof q.part === 'number' ? q.part : parts.length - 1;
+      let g = list.length && list[list.length - 1].idx === p ? list[list.length - 1] : null;
+      if (!g) {
+        const title = (parts[p] && parts[p].title) || 'Part ' + ROMAN[list.length];
+        const m = /^\s*((?:part|section|test|set)\s+[A-Za-z0-9]{1,5})\b/i.exec(title);
+        g = { idx: p, title, short: m ? m[1] : 'Part ' + (ROMAN[list.length] || list.length + 1), instructions: (parts[p] && parts[p].instructions) || '', count: 0, points: 0, first: i };
+        list.push(g);
+      }
+      g.count++; g.points = Math.round((g.points + (Number(q.points) || 0)) * 100) / 100;
+      at.push({ group: list.length - 1, n: g.count });
+    });
+    return { list, at };
+  }
+
+  /** The heading shown above the first question of a part. */
+  function partHeadEl(g) {
+    const box = document.createElement('div'); box.className = 'part-head';
+    const h = document.createElement('h2'); setText(h, g.title);
+    const meta = document.createElement('div'); meta.className = 'part-meta';
+    meta.textContent = g.count + (g.count === 1 ? ' question' : ' questions') + ' · ' + g.points + (g.points === 1 ? ' point' : ' points');
+    box.append(h, meta);
+    if (g.instructions) { const p = document.createElement('p'); p.className = 'part-instr'; setText(p, g.instructions); box.appendChild(p); }
+    return box;
+  }
+
+  window.EWQ = { render, setText, hasMath, autoMath, blankLines, blankLinesEl, BLANK, partsOf, partHeadEl };
 })();

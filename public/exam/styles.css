@@ -315,3 +315,10 @@ textarea.essay { min-height: 160px; resize: vertical; }
 .row-mic { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .mic-meter { flex: 1; min-width: 140px; max-width: 260px; height: 12px; border-radius: 6px; background: var(--border); overflow: hidden; }
 .mic-bar { height: 100%; width: 0; background: var(--ok); transition: width .1s linear; }
+
+/* Parts (Part I, Part II …): a heading above the first question of each part */
+.part-head { margin: -4px 0 14px; padding: 0 0 12px; border-bottom: 2px solid var(--primary); }
+.part-head h2 { margin: 0 0 2px; font-size: 1.15rem; color: var(--primary); }
+.part-meta { font-size: .9rem; color: var(--muted); }
+.part-instr { margin: 8px 0 0; }
+.palette .pal-part { flex-basis: 100%; font-size: .8rem; font-weight: 700; color: var(--muted); margin-top: 4px; }

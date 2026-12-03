@@ -1051,18 +1051,27 @@
     checkMonitorDuringExam();
   }
 
+  /** "Question 3", or with parts "Part II, question 3" (numbering restarts in each part). */
+  function qName(i) {
+    const P = state.parts;
+    return P ? P.list[P.at[i].group].short + ', question ' + P.at[i].n : 'Question ' + (i + 1);
+  }
+
   function renderQuestions() {
     const ol = $('questions');
     ol.textContent = '';
+    state.parts = window.EWQ ? EWQ.partsOf(state.questions, state.rules.parts) : null;
+    const P = state.parts;
     state.questions.forEach((q, qi) => {
       const li = document.createElement('li');
       li.className = 'card question';
       li.dataset.id = q.id;
+      if (P && P.list[P.at[qi].group].first === qi) { li.classList.add('part-first'); li.appendChild(EWQ.partHeadEl(P.list[P.at[qi].group])); }
 
       const head = document.createElement('div');
       head.className = 'q-head';
       const num = document.createElement('span'); num.className = 'q-num';
-      num.textContent = 'Question ' + (qi + 1);
+      num.textContent = 'Question ' + (P ? P.at[qi].n : qi + 1);
       const meta = document.createElement('span'); meta.className = 'q-meta';
       meta.textContent = ({ MC: 'Multiple choice', TF: 'True or false', FIB: 'Fill in the blank', ESSAY: 'Essay' }[q.type]) +
         ' · ' + q.points + (q.points === 1 ? ' point' : ' points');
@@ -1286,12 +1295,14 @@
     pal.textContent = '';
     pal.hidden = !state.allowBack;
     if (state.allowBack) {
+      const P = state.parts;
       state.questions.forEach((q, i) => {
+        if (P && P.list[P.at[i].group].first === i) { const t = document.createElement('span'); t.className = 'pal-part'; t.textContent = P.list[P.at[i].group].short; pal.appendChild(t); }
         const b = document.createElement('button');
         b.type = 'button';
-        b.textContent = String(i + 1);
+        b.textContent = String(P ? P.at[i].n : i + 1);
         b.dataset.id = q.id;
-        b.setAttribute('aria-label', 'Go to question ' + (i + 1));
+        b.setAttribute('aria-label', 'Go to ' + qName(i).toLowerCase());
         b.addEventListener('click', () => showQuestion(i));
         pal.appendChild(b);
       });
@@ -1307,7 +1318,9 @@
     document.querySelectorAll('.question').forEach((li) => { li.hidden = li.dataset.id !== id; });
     document.querySelectorAll('#palette button').forEach((b, j) => b.classList.toggle('current', j === state.index));
     const last = state.index === state.questions.length - 1;
-    $('pagerCount').textContent = 'Question ' + (state.index + 1) + ' of ' + state.questions.length;
+    const P = state.parts;
+    $('pagerCount').textContent = P ? P.list[P.at[state.index].group].short + ' · Question ' + P.at[state.index].n + ' of ' + P.list[P.at[state.index].group].count
+      : 'Question ' + (state.index + 1) + ' of ' + state.questions.length;
     $('prevBtn').hidden = !state.allowBack;
     $('prevBtn').disabled = state.index === 0;
     $('nextBtn').textContent = last ? 'Submit exam' : 'Next →';
@@ -1331,7 +1344,7 @@
     if (last) { askSubmit(); return; }
     const advance = () => advanceFrom(q);
     if (!state.allowBack && !isAnswered(q.id)) {
-      confirmBox('Skip this question?', 'You have not answered Question ' + (state.index + 1) +
+      confirmBox('Skip this question?', 'You have not answered ' + qName(state.index) +
         '. You cannot come back to it after moving on.', 'Skip it', 'Go back', advance);
       return;
     }
@@ -1516,8 +1529,10 @@
 
   function askSubmit() {
     const unanswered = state.questions.map((q, i) => (isAnswered(q.id) ? null : i + 1)).filter(Boolean);
+    const P = state.parts;
+    const list = P ? unanswered.map((k) => P.list[P.at[k - 1].group].short + ' #' + P.at[k - 1].n).join(', ') : '#' + unanswered.join(', #');
     confirmBox('Submit your exam?', unanswered.length
-      ? 'You have ' + unanswered.length + ' unanswered question(s): #' + unanswered.join(', #') + '. You cannot change your answers after submitting.'
+      ? 'You have ' + unanswered.length + ' unanswered question(s): ' + list + '. You cannot change your answers after submitting.'
       : 'You answered all questions. You cannot change your answers after submitting.',
     'Submit now', 'Keep answering', () => submitExam(false));
   }

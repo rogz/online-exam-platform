@@ -58,7 +58,36 @@ const DEFAULT_OPTIONS = {
   blockVirtualCamera: false, // refuse camera software (OBS, ManyCam …) that can play a recorded video
   audioClips: false,       // record short microphone clips (20 s) at random moments and when there is talking or noise
   audioMinutes: 2,         // total length of the clips per student (1 to 5 minutes)
+  parts: [],               // optional parts by question type: [{ title, instructions, types: ['MC', 'TF'] }, …]; numbering restarts in each part
 };
+
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+/** Parts of an exam: each question type in one part at most; parts without a type are dropped. */
+function normParts(raw) {
+  if (!Array.isArray(raw)) return [];
+  const used = new Set();
+  return raw.slice(0, 10).map((p) => ({
+    title: String((p && p.title) || '').replace(/\s+/g, ' ').trim().slice(0, 120),
+    instructions: String((p && p.instructions) || '').trim().slice(0, 1000),
+    types: (Array.isArray(p && p.types) ? p.types : []).map((t) => String(t).toUpperCase())
+      .filter((t) => ['MC', 'TF', 'FIB', 'ESSAY'].includes(t) && !used.has(t) && used.add(t)),
+  })).filter((p) => p.types.length).map((p, i) => Object.assign(p, { title: p.title || 'Part ' + ROMAN[i] }));
+}
+/** The part a question type belongs to (a type in no part goes in the last part); -1 when the exam has no parts. */
+function partIndex(exam, type) {
+  const parts = (exam.options && exam.options.parts) || [];
+  if (!parts.length) return -1;
+  const i = parts.findIndex((p) => p.types.includes(type));
+  return i === -1 ? parts.length - 1 : i;
+}
+/** Questions in part order (Part I first …), keeping their order inside each part. */
+function byParts(exam, qs, shuffleSeed) {
+  const parts = (exam.options && exam.options.parts) || [];
+  if (!parts.length) return shuffleSeed ? seededShuffle(qs, shuffleSeed) : qs;
+  const groups = parts.map(() => []);
+  qs.forEach((q) => groups[partIndex(exam, q.type)].push(q));
+  return [].concat(...groups.map((g, i) => (shuffleSeed ? seededShuffle(g, shuffleSeed + ':part' + i) : g)));
+}
 
 /** Camera software that can show a recorded video instead of the real camera (OBS Virtual Camera, ManyCam …). */
 const VIRTUAL_CAMERA = /\b(obs|virtual|manycam|xsplit|snap camera|splitcam|youcam|e2esoft|vcam|webcamoid|fake|dummy|mmhmm|camtwist|nvidia broadcast|chromacam)\b/i;
@@ -101,6 +130,7 @@ function examOptions(raw) {
     blockVirtualCamera: o.blockVirtualCamera === true,
     audioClips: o.audioClips === true && o.offlineMode !== true, // not for exams taken from a downloaded copy
     audioMinutes: Math.min(5, Math.max(1, Math.round(num(o.audioMinutes, 2, 1)))),
+    parts: normParts(o.parts),
   };
 }
 
@@ -452,7 +482,7 @@ function attemptQuestions(exam, pool, attemptId) {
     const picked = new Set(seededShuffle(pool, attemptId + ':pick').slice(0, exam.pickCount).map((q) => q.id));
     qs = pool.filter((q) => picked.has(q.id));
   }
-  return exam.shuffleQuestions ? seededShuffle(qs, String(attemptId)) : qs;
+  return byParts(exam, qs, exam.shuffleQuestions ? String(attemptId) : null);
 }
 
 /** What students are told about the question set. */
@@ -487,6 +517,8 @@ function setSummary(exam, pool) {
 /** Question as sent to a student: no answers. */
 function publicQuestion(q, exam, attemptId) {
   const out = { id: q.id, type: q.type, text: q.text, points: q.points };
+  const part = partIndex(exam, q.type);
+  if (part >= 0) out.part = part;
   if (q.type === 'MC') {
     let choices = q.choices.map((t, i) => ({ key: String(i), text: t }));
     if (exam.shuffleChoices) choices = seededShuffle(choices, attemptId + ':' + q.id);
@@ -544,6 +576,6 @@ module.exports = {
   STATUS, VIOLATION_LABELS, WARNABLE_EVENTS, PING_SLACK_MS, MAX_IMAGE_BYTES, DEFAULT_OPTIONS,
   examOptions, examConfig, questionFromRow, windowStatus,
   normText, parseTF, mcCorrectIndex, normType, validateQuestion, gradeQuestion,
-  seededShuffle, attemptQuestions, setSummary, rankOf, blankCount, blankKeys, gradeFib, numericSpec, parseNumber, closeSpelling, applyPoints, pointsRule, publicQuestion, normTopic, topicBase, topicMatches,
+  seededShuffle, attemptQuestions, partIndex, byParts, normParts, setSummary, rankOf, blankCount, blankKeys, gradeFib, numericSpec, parseNumber, closeSpelling, applyPoints, pointsRule, publicQuestion, normTopic, topicBase, topicMatches,
   driveFileId, externalImageUrl, deviceOf, deviceAllowed,
 };

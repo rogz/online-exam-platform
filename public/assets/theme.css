@@ -267,6 +267,13 @@ table.list.exams tr.grouprow td { background: var(--panel-alt); padding: 0; bord
 table.exams tr[hidden] { display: none !important; }
 @media (max-width: 760px) { table.exams tr.grouprow { padding: 0; } table.exams tr.grouprow td { padding: 0; } }
 
+/* Parts (exam editor, Results, answers window) */
+.partsbox { margin-top: 8px; display: grid; gap: 8px; }
+.partrow { border: 1px solid var(--line); border-radius: 6px; padding: 8px; background: var(--panel-alt); }
+.partrow textarea { min-height: 34px; }
+.partscores span { white-space: nowrap; }
+.resp-part { margin: 16px 0 6px; padding-bottom: 4px; border-bottom: 2px solid var(--accent); color: var(--accent); }
+
 /* Sound clips in the answers dialog */
 .clips { display: grid; gap: 8px; }
 .clip { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }

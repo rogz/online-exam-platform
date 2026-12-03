@@ -594,6 +594,10 @@
     const pr0 = (x && x.options && x.options.pointsRule) || {};
     const pr = { mode: pr0.mode || 'OFF', all: pr0.all || 1, byType: Object.assign({}, pr0.byType), byTopic: Object.assign({}, pr0.byTopic) };
     const TYPE_LONG = { MC: 'Multiple choice', TF: 'True/false', FIB: 'Fill in the blank', ESSAY: 'Essay' };
+    // Parts by question type (Part I, Part II …); numbering restarts in each part
+    const PARTS_DEFAULT = [{ title: 'Part I – Multiple choice and true/false', instructions: '', types: ['MC', 'TF'] },
+      { title: 'Part II – Fill in the blank', instructions: '', types: ['FIB'] }, { title: 'Part III – Essay', instructions: '', types: ['ESSAY'] }];
+    let parts = ((x && x.options && x.options.parts) || []).map((p) => ({ title: p.title, instructions: p.instructions || '', types: [...p.types] }));
     const topics = [...new Set(qs.map((q) => q.topic).filter(Boolean))].sort();
     const v = (k, d) => (x && x[k] !== null && x[k] !== undefined ? x[k] : d);
     const opt = (val, cur, label) => `<option value="${val}"${val === cur ? ' selected' : ''}>${label}</option>`;
@@ -616,6 +620,9 @@
             <div class="hint">e.g. select 50 and enter 10: each student gets a different random 10.</div></div>
           <label>Or pick per topic <span class="muted">(replaces the number above; choose a type to take only that type from the topic)</span></label><div id="topicPicks" class="fit-table small muted"></div>
           <label style="margin-top:10px">And/or pick per question type <span class="muted">(from the questions not already picked by topic, e.g. 10 of 30 multiple choice)</span></label><div id="typePicks" class="fit-table small muted"></div>
+          <div class="field" style="margin-top:10px"><label class="check" style="margin:0"><input type="checkbox" id="eParts"${parts.length ? ' checked' : ''}> <b>Divide into parts</b> by question type <span class="muted">(e.g. Part I multiple choice and true/false, Part II fill in the blank, Part III essay)</span></label>
+            <div id="partsBox" class="partsbox"${parts.length ? '' : ' hidden'}></div>
+            <div class="hint" id="partsHint"${parts.length ? '' : ' hidden'}>Students see each part's title and instructions above its first question. Numbering restarts in each part; "Shuffle question order" shuffles inside each part only. A question type not ticked in any part goes in the last part. Results show a score per part.</div></div>
           <div class="field" style="margin-top:10px"><label for="ePtsMode">Points <span class="muted">(optional)</span></label>
             <select id="ePtsMode">${opt('OFF', pr.mode, "Use each question's points from the bank")}${opt('ALL', pr.mode, 'Same points for every question')}${opt('TYPE', pr.mode, 'Set points per question type')}${opt('TOPIC', pr.mode, 'Set points per topic')}</select>
             <div id="ptsBox" class="fit-table small"></div>
@@ -712,10 +719,10 @@
         ${q.problems.length ? '<div class="small" style="color:var(--bad)">⚠ ' + esc(q.problems.join('; ')) + '</div>' : ''}</td><td class="num">${q.points}</td><td>${esc(q.topic)}</td></tr>`).join('')
         : `<tr><td colspan="6"><div class="empty">${qs.length ? 'No questions match.' : 'Your question bank is empty. <a href="#questions">Add questions</a> first.'}</div></td></tr>`;
       if (window.EWQ) EWQ.render($('#pRows'));
-      $$('[data-q]').forEach((c) => c.onchange = () => { toggle(c.dataset.q, c.checked); drawTopics(); drawSum(); });
+      $$('[data-q]').forEach((c) => c.onchange = () => { toggle(c.dataset.q, c.checked); drawTopics(); drawSum(); drawParts(); });
       const ok = rows.filter((q) => !q.problems.length);
       $('#pAll').checked = ok.length > 0 && ok.every((q) => sel.has(q.id));
-      drawTopics(); drawTypes(); drawPts(); drawSum();
+      drawTopics(); drawTypes(); drawPts(); drawSum(); drawParts();
     }
     const effPts = (q) => {
       const p = pr.mode === 'ALL' ? pr.all : pr.mode === 'TYPE' ? pr.byType[q.type] : pr.mode === 'TOPIC' ? pr.byTopic[q.topic] : 0;
@@ -745,6 +752,33 @@
         <td><input type="number" min="0" max="${avail[t]}" style="width:80px" data-ptype="${t}" value="${typePick[t] || ''}" placeholder="0"></td></tr>`).join('')}</tbody></table>`
         : 'Select questions to pick a number of each type.';
       $$('[data-ptype]').forEach((i) => i.oninput = () => { const n = Math.max(0, Math.round(+i.value || 0)); if (n) typePick[i.dataset.ptype] = n; else delete typePick[i.dataset.ptype]; drawSum(); });
+    }
+    function drawParts() {
+      const box = $('#partsBox');
+      if (!box) return;
+      const present = {}; order.forEach((qid) => { const q = qs.find((y) => y.id === qid); if (q) present[q.type] = (present[q.type] || 0) + 1; });
+      const missing = Object.keys(present).filter((t) => !parts.some((p) => p.types.includes(t)));
+      box.innerHTML = parts.map((p, i) => `<div class="partrow">
+          <div class="row" style="gap:6px;align-items:center"><b class="partno">${i + 1}.</b>
+            <input type="text" data-ptitle="${i}" value="${esc(p.title)}" maxlength="120" placeholder="Part ${['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][i]}" aria-label="Title of part ${i + 1}" style="flex:1;min-width:200px">
+            <button type="button" class="btn small" data-pup="${i}" title="Move up"${i ? '' : ' disabled'}>↑</button><button type="button" class="btn small" data-pdown="${i}" title="Move down"${i < parts.length - 1 ? '' : ' disabled'}>↓</button>
+            <button type="button" class="btn small danger" data-pdel="${i}" title="Remove this part">✕</button></div>
+          <div class="row small" style="gap:12px;margin:6px 0 4px 22px">${Object.keys(TYPE_LONG).map((t) => `<label class="check inline"><input type="checkbox" data-part-type="${t}" data-pi="${i}"${p.types.includes(t) ? ' checked' : ''}> ${TYPE_LONG[t]}${present[t] ? ' <span class="muted">(' + present[t] + ')</span>' : ''}</label>`).join('')}</div>
+          <textarea data-pinstr="${i}" rows="1" maxlength="1000" placeholder="Instructions for this part (optional), e.g. Choose the best answer. 1 point each." style="margin-left:22px;width:calc(100% - 22px)">${esc(p.instructions)}</textarea></div>`).join('') +
+        `<div class="row" style="gap:6px;margin-top:6px"><button type="button" class="btn small" id="partAdd">+ Add part</button>
+          ${missing.length ? `<span class="small" style="color:var(--warn)">Not in any part: ${missing.map((t) => TYPE_LONG[t]).join(', ')} (they go in the last part)</span>` : ''}</div>`;
+      $$('[data-ptitle]', box).forEach((i) => i.oninput = () => { parts[+i.dataset.ptitle].title = i.value; });
+      $$('[data-pinstr]', box).forEach((i) => i.oninput = () => { parts[+i.dataset.pinstr].instructions = i.value; });
+      $$('[data-part-type]', box).forEach((c) => c.onchange = () => {
+        const t = c.dataset.partType, k = +c.dataset.pi;
+        parts.forEach((p, j) => { p.types = p.types.filter((y) => y !== t); if (j === k && c.checked) p.types.push(t); }); // a type is in one part only
+        drawParts();
+      });
+      const move = (i, d) => { const p = parts.splice(i, 1)[0]; parts.splice(i + d, 0, p); drawParts(); };
+      $$('[data-pup]', box).forEach((b) => b.onclick = () => move(+b.dataset.pup, -1));
+      $$('[data-pdown]', box).forEach((b) => b.onclick = () => move(+b.dataset.pdown, 1));
+      $$('[data-pdel]', box).forEach((b) => b.onclick = () => { parts.splice(+b.dataset.pdel, 1); if (!parts.length) { $('#eParts').checked = false; $('#partsBox').hidden = $('#partsHint').hidden = true; } drawParts(); });
+      $('#partAdd').onclick = () => { parts.push({ title: 'Part ' + (['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][parts.length] || parts.length + 1), instructions: '', types: [] }); drawParts(); };
     }
     const activeTypes = () => {
       const present = new Set(order.map((qid) => (qs.find((y) => y.id === qid) || {}).type).filter(Boolean));
@@ -820,6 +854,11 @@
     ['eMode', 'eQsec', 'eFace', 'oRandSnap', 'eScore'].forEach((i) => $('#' + i).addEventListener('input', syncMode));
     $('#ePick').addEventListener('input', drawSum);
     $('#ePtsMode').addEventListener('input', (e) => { pr.mode = e.target.value; drawPts(); drawSum(); });
+    $('#eParts').addEventListener('change', (e) => {
+      if (e.target.checked && !parts.length) parts = PARTS_DEFAULT.map((p) => ({ title: p.title, instructions: '', types: [...p.types] }));
+      $('#partsBox').hidden = $('#partsHint').hidden = !e.target.checked;
+      drawParts();
+    });
     const showPass = () => { const p = $('#ePass').value.trim(); $('#passShow').innerHTML = p ? 'Password: <b style="letter-spacing:1px">' + esc(p) + '</b>' + (p.replace(/[\s-]/g, '').length < 8 ? ' <span style="color:var(--bad)">(too short for offline: 8+ letters or numbers)</span>' : '') : '<span style="color:var(--bad)">No password yet</span>'; };
     $$('input[name=eNet]').forEach((r) => r.addEventListener('change', () => {
       syncMode();
@@ -899,6 +938,7 @@
         securityLevel: secLevel, requireSEB: $('#oSEB').checked, requireFullscreen: $('#oFs').checked,
         handsCamera: $('#oHands').checked && $('#eFace').value === 'ALWAYS', faceChecks: $('#oFaceChecks').checked, blockVirtualCamera: $('#oVirt').checked,
         audioClips: $('#oAudio').checked, audioMinutes: $('#oAudioMin').value,
+        parts: $('#eParts').checked ? parts.filter((p) => p.types.length) : [],
         pointsRule: { mode: pr.mode, all: pr.all, byType: pr.byType, byTopic: pr.byTopic } },
     });
     async function save() {
@@ -972,7 +1012,7 @@
         return `<tr data-status="${esc(a.status)}" data-name="${esc(a.student_name.toLowerCase())}" data-start="${startMs}" data-end="${endMs}" data-dur="${endMs ? endMs - startMs : ''}" data-score="${a.percent === null || a.percent === undefined ? '' : a.percent}" data-find="${esc((a.student_name + ' ' + (a.student_no || '') + ' ' + (a.student_email || '')).toLowerCase())}">
         <td data-label="Student"><span class="person">${App.avatarHtml({ name: a.student_name, avatarUrl: a.avatarUrl }, 32)}<span><b>${esc(a.student_name)}</b><div class="small muted">${esc(a.student_no || a.student_email)}</div></span></span></td>
         <td data-label="Result">${STATUS_TAG[a.status] || esc(a.status)}${a.offline ? ' <span class="tag grey" title="Taken without internet from the downloaded copy">Offline</span>' : ''}${a.is_retake ? ' <span class="tag grey">Retake</span>' : ''}${a.late ? ' <span class="tag warn">Late</span>' : ''}
-          ${a.score !== null ? '<div class="score">' + a.score + ' / ' + a.max_score + ' <span class="muted">(' + a.percent + '%)</span></div>' : ''}${a.pending_essays ? '<div class="small" style="color:var(--warn)">' + a.pending_essays + ' to grade</div>' : ''}${a.to_check ? '<div class="small" style="color:var(--warn)" title="Close spelling, a number just outside the range, or a different unit: open Answers to decide">⚠ ' + a.to_check + ' to check</div>' : ''}</td>
+          ${a.score !== null ? '<div class="score">' + a.score + ' / ' + a.max_score + ' <span class="muted">(' + a.percent + '%)</span></div>' : ''}${a.score !== null && a.part_scores ? '<div class="small muted partscores">' + a.part_scores.filter((p) => p.max > 0).map((p) => `<span title="${esc(p.title)}">${esc(partShort(p.title))}: ${p.score}/${p.max}${p.toGrade ? '*' : ''}</span>`).join(' · ') + '</div>' : ''}${a.pending_essays ? '<div class="small" style="color:var(--warn)">' + a.pending_essays + ' to grade</div>' : ''}${a.to_check ? '<div class="small" style="color:var(--warn)" title="Close spelling, a number just outside the range, or a different unit: open Answers to decide">⚠ ' + a.to_check + ' to check</div>' : ''}</td>
         <td data-label="Time" class="small"><div class="nowrap">${esc(App.fmtDate(a.started_at))}</div>${a.submitted_at ? '<div class="muted nowrap">→ ' + esc(endText) + ' · ' + mins + ' min</div>' : ''}</td>
         <td data-label="Notes" class="small">${shortReason ? '<div class="bad-text" title="' + esc(reason) + '">' + esc(shortReason) + '</div>' : ''}${a.focus_warnings ? '<div>' + a.focus_warnings + ' tab warning' + (a.focus_warnings === 1 ? '' : 's') + '</div>' : ''}${a.warnings ? '<div>' + a.warnings + ' camera warning' + (a.warnings === 1 ? '' : 's') + '</div>' : ''}${a.hand_checks ? '<div class="bad-text" title="Keys or clicks while no hands were moving on camera: someone else may have been controlling the computer. See Answers → Events.">🖐 ' + a.hand_checks + ' to check (typing, hands not moving)</div>' : ''}${a.seb_note ? '<div title="' + esc(a.seb_note) + '">🔒 ' + (a.seb_note.includes('verified (') ? 'Safe Exam Browser ✓' : 'Safe Exam Browser (not verified)') + '</div>' : ''}${a.reconnects ? '<div>' + a.reconnects + ' reconnect' + (a.reconnects === 1 ? '' : 's') + '</div>' : ''}${Number(a.offline_ms) >= 60000 ? '<div title="The internet was down; the exam page stayed open and kept checking">📶 Offline ' + Math.round(a.offline_ms / 60000) + ' min</div>' : ''}${Array.isArray(a.review) && a.review.length ? '<div style="color:var(--bad)" title="' + esc(a.review.join('\n')) + '">⚠ Check: ' + esc(a.review[0]) + (a.review.length > 1 ? ' (+' + (a.review.length - 1) + ' more)' : '') + '</div>' : ''}${a.receipt ? '<div class="muted">Receipt ' + esc(a.receipt) + '</div>' : ''}${a.page_errors ? '<div style="color:var(--warn)" title="The exam page had an unexpected problem; see Answers → Events (PAGE_ERROR)">⚠ Page problem (' + a.page_errors + ')</div>' : ''}${a.sent_late ? '<div style="color:var(--warn)" title="Finished while offline; the answers were sent when the internet came back. See Answers → Events.">⏳ Sent after the internet came back</div>' : ''}<div class="muted">${esc(a.device || '')}</div></td>
         <td class="actions"><button type="button" class="btn small" data-answers="${a.id}">Answers</button>${a.pictures || a.clips
@@ -1137,6 +1177,29 @@
         <span class="small muted">the file from the student's "Save a copy of my answers"</span></div></div>`;
   }
 
+  // Parts in Results and the answers window: "Part II" from "Part II – Fill in the blank"
+  const ROMAN_P = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+  function partShort(title) { const m = /^\s*((?:part|section|test|set)\s+[A-Za-z0-9]{1,5})\b/i.exec(title || ''); return m ? m[1] : title; }
+  const partOfType = (parts, type) => { const i = parts.findIndex((p) => p.types.includes(type)); return i === -1 ? parts.length - 1 : i; };
+  /** The part heading before answer i (when a new part starts there), with that part's score. */
+  function respPart(r, i) {
+    const parts = r.parts || [];
+    if (!parts.length) return '';
+    const k = partOfType(parts, r.responses[i].type);
+    if (i > 0 && partOfType(parts, r.responses[i - 1].type) === k) return '';
+    const mine = r.responses.filter((x) => partOfType(parts, x.type) === k);
+    const got = Math.round(mine.reduce((s, x) => s + (Number(x.points_earned) || 0), 0) * 100) / 100, max = Math.round(mine.reduce((s, x) => s + Number(x.max_points), 0) * 100) / 100;
+    return `<h3 class="resp-part">${esc(parts[k].title)} <span class="muted small">${got} / ${max}${mine.some((x) => x.points_earned === null) ? ' (essays to grade)' : ''}</span></h3>`;
+  }
+  /** Numbering restarts in each part. */
+  function respNo(r, i) {
+    const parts = r.parts || [];
+    if (!parts.length) return i + 1;
+    const k = partOfType(parts, r.responses[i].type);
+    let n = 0; for (let j = i; j >= 0 && partOfType(parts, r.responses[j].type) === k; j--) n++;
+    return n;
+  }
+
   async function attemptDialog(examId, attemptId) {
     const r = await api('/teacher/exams/' + examId + '/attempts/' + attemptId);
     const a = r.attempt;
@@ -1146,7 +1209,7 @@
       ${Array.isArray(a.review) && a.review.length ? '<div class="note bad small" style="margin-bottom:10px"><b>Please check (offline exam):</b><ul style="margin:4px 0 0 18px">' + a.review.map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul></div>' : ''}
       ${a.receipt ? '<div class="small" style="margin-bottom:8px">Receipt code shown to the student: <b style="letter-spacing:1px">' + esc(a.receipt) + '</b> (compare with your attendance sheet)</div>' : ''}
       ${helpPanel(a)}
-      ${r.responses.length ? r.responses.map((x, i) => `<div class="resp"><div class="row" style="justify-content:space-between"><b>Question ${i + 1}</b><span class="tag">${TYPE_SHORT[x.type]}</span></div>
+      ${r.responses.length ? r.responses.map((x, i) => `${respPart(r, i)}<div class="resp"><div class="row" style="justify-content:space-between"><b>Question ${respNo(r, i)}</b><span class="tag">${TYPE_SHORT[x.type]}</span></div>
         <div class="q">${esc(x.question_text)}</div>
         <div class="small muted">Answer</div><div class="a">${esc(x.student_answer) || '<span class="muted">(no answer)</span>'}</div>
         ${x.type !== 'ESSAY' ? `<div class="small" style="margin-top:6px">Correct answer: ${esc(x.correct_answer)} — ${x.is_correct ? '<span class="tag ok">Correct</span>' : '<span class="tag bad">Wrong</span>'}</div>`

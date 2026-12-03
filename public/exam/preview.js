@@ -67,10 +67,12 @@
     if (!state.questions.length) {
       const li = el('li', 'card'); li.appendChild(el('p', 'muted', 'This exam has no questions yet. Add some in the exam editor.')); ol.appendChild(li); return;
     }
+    const P = window.EWQ ? EWQ.partsOf(state.questions, state.exam && state.exam.parts) : null;
     state.questions.forEach((q, qi) => {
       const li = el('li', 'card question'); li.dataset.id = q.id;
+      if (P && P.list[P.at[qi].group].first === qi) li.appendChild(EWQ.partHeadEl(P.list[P.at[qi].group]));
       const head = el('div', 'q-head');
-      const num = el('span', 'q-num', 'Question ' + (qi + 1));
+      const num = el('span', 'q-num', 'Question ' + (P ? P.at[qi].n : qi + 1));
       num.appendChild(el('span', 'pv-id', (q.code ? q.code : '') + (q.topic ? ' · ' + q.topic : '')));
       const edit = el('a', 'pv-edit', 'Edit'); edit.href = '/teacher#questions/edit/' + q.id; edit.target = '_blank'; edit.rel = 'noopener';
       num.appendChild(edit);

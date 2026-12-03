@@ -1153,6 +1153,54 @@ fs.mkdirSync(SHOTS, { recursive: true });
   ok((await dbOne(`SELECT count(*)::int AS n FROM attempt_snapshots WHERE kind = 'audio'`)).n === 0 && fs.readdirSync(process.env.SNAPSHOT_DIR).filter((n) => /\.(webm|ogg|m4a)$/.test(n)).length === 0,
     'sound clips are deleted 30 days after the exam closes');
 
+  // ── Parts: Part I (MC + T/F), Part II (blanks), Part III (essay); shuffled inside each part; numbering restarts; score per part ──
+  const pxExam = await teacher.evaluate(async () => {
+    const post = async (u, b) => (await fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify(b) })).json();
+    const cls = (await (await fetch('/api/teacher/classes')).json()).classes[0];
+    const qs = (await (await fetch('/api/teacher/questions')).json()).questions.filter((x) => !x.problems.length);
+    const pick = ['ESSAY', 'FIB', 'MC', 'TF', 'MC', 'TF'].map((t) => qs.find((x) => x.type === t && !x.__u && (x.__u = 1))).filter(Boolean);
+    const x = (await post('/api/teacher/exams', { classId: cls.id, title: 'Parts quiz', questionIds: pick.map((q) => q.id), shuffleQuestions: true,
+      options: { securityLevel: 'CUSTOM', focusWarnings: 3, parts: [
+        { title: 'Part I – Multiple choice and true/false', instructions: 'Choose the best answer.', types: ['MC', 'TF'] },
+        { title: 'Part II – Fill in the blank', types: ['FIB'] }, { title: 'Part III – Essay', types: ['ESSAY', 'MC'] }] },
+      timeLimitMinutes: 20, startAt: new Date(Date.now() - 60000).toISOString(), endAt: new Date(Date.now() + 3600000).toISOString() })).exam;
+    await post('/api/teacher/exams/' + x.id, { publish: true });
+    return { id: x.id, types: pick.map((q) => q.type) };
+  });
+  const pxOpt = (await dbOne('SELECT options FROM exams WHERE id = $1', [pxExam.id])).options.parts;
+  ok(pxOpt.length === 3 && pxOpt[2].types.join() === 'ESSAY', 'parts are saved; a type is in one part only (' + JSON.stringify(pxOpt.map((x) => x.types)) + ')');
+  await teacher.goto(BASE + '/teacher#exam/' + pxExam.id); await teacher.waitForSelector('#partsBox .partrow');
+  ok(await teacher.isChecked('#eParts') && (await teacher.$$('#partsBox .partrow')).length === 3 && (await teacher.inputValue('[data-ptitle="1"]')) === 'Part II – Fill in the blank',
+    'the exam editor shows "Divide into parts" with the 3 parts');
+  await student.goto(BASE + '/exam?id=' + pxExam.id); await student.waitForSelector('#screen-rules:not([hidden])');
+  await student.check('#agree'); await student.waitForFunction(() => !document.querySelector('#startBtn').disabled); await student.click('#startBtn');
+  await student.waitForSelector('#screen-exam:not([hidden])');
+  const pxv = await student.evaluate(() => Array.from(document.querySelectorAll('#questions .question')).map((li) => ({
+    head: (li.querySelector('.part-head h2') || {}).textContent || '', num: li.querySelector('.q-num').textContent.replace(/\s*✓$/, ''), type: li.querySelector('.q-meta').textContent.split(' ·')[0] })));
+  const nMcTf = pxExam.types.filter((t) => t === 'MC' || t === 'TF').length;
+  ok(pxv.slice(0, nMcTf).every((q) => /Multiple|True/.test(q.type)) && pxv[nMcTf].type === 'Fill in the blank' && pxv[nMcTf + 1].type === 'Essay',
+    'questions come part by part (MC and T/F first, then blanks, then the essay), shuffled only inside a part');
+  ok(pxv.filter((q) => q.head).map((q) => q.head).join('|') === 'Part I – Multiple choice and true/false|Part II – Fill in the blank|Part III – Essay' && pxv[0].head && pxv[nMcTf].head,
+    'each part\'s title is shown above its first question');
+  ok(pxv.map((q) => q.num).join() === Array.from({ length: nMcTf }, (_, i) => 'Question ' + (i + 1)).concat(['Question 1', 'Question 1']).join(), 'numbering restarts in each part (' + pxv.map((q) => q.num.replace('Question ', '')).join(',') + ')');
+  ok((await student.textContent('.part-head')).includes('Choose the best answer.') && (await student.textContent('.part-head')).includes(nMcTf + ' questions'), 'a part shows its instructions and its number of questions and points');
+  await shot(student, '29-exam-parts');
+  await student.click('#submitBtn');
+  ok((await student.textContent('#confirmModal')).includes('Part I #1'), 'unanswered questions are named by part ("Part I #1 …")');
+  await student.click('#confirmYes'); await student.waitForSelector('#screen-result:not([hidden])');
+  const pxr = await teacher.evaluate(async (id) => {
+    const r = await (await fetch('/api/teacher/exams/' + id + '/results')).json();
+    const csv = await (await fetch('/api/teacher/exams/' + id + '/export.csv')).text();
+    return { ps: r.attempts[0].part_scores, head: csv.split('\n')[0] };
+  }, pxExam.id);
+  ok(pxr.ps && pxr.ps.length === 3 && pxr.ps[0].max === nMcTf && pxr.ps[2].toGrade === 1, 'Results give a score per part (' + JSON.stringify(pxr.ps) + ')');
+  ok(pxr.head.includes('Part I – Multiple choice and true/false') && pxr.head.includes('Part III – Essay (max)'), 'the results CSV has a column per part');
+  await teacher.goto(BASE + '/teacher#results/' + pxExam.id); await teacher.waitForSelector('.partscores');
+  ok((await teacher.textContent('.partscores')).includes('Part I: 0/' + nMcTf), 'the Results list shows the part scores under the total');
+  await teacher.click('[data-answers]'); await teacher.waitForSelector('.resp-part');
+  ok((await teacher.$$('.resp-part')).length === 3, 'the answers window groups the answers by part');
+  await teacher.click('.dialog .btn:has-text("Close")');
+
   // ── Passwords: admin reset (forgiving temporary code), forced new password, forgot-password email ──
   const pwUser = await newUser();
   // the page may move to the sign-in page by itself at the same moment (after signing out): that is fine

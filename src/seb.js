@@ -34,7 +34,7 @@ function settings(base, examId) {
     showReloadButton: true,
     showTaskBar: true,
     allowVideoCapture: true,  // the exam camera
-    allowAudioCapture: false,
+    allowAudioCapture: true,  // microphone clips (only when the exam records them)
     allowSpellCheck: false,
     URLFilterEnable: false,
   };

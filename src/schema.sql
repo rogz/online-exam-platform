@@ -246,6 +246,8 @@ CREATE INDEX IF NOT EXISTS attempt_snapshots_attempt ON attempt_snapshots (attem
 ALTER TABLE attempt_snapshots ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'flag';
 ALTER TABLE attempt_snapshots ADD COLUMN IF NOT EXISTS file text;
 ALTER TABLE attempt_snapshots ALTER COLUMN data DROP NOT NULL;
+-- Microphone clips are kept in the same table (kind 'audio', event RANDOM or SOUND), with their length in seconds.
+ALTER TABLE attempt_snapshots ADD COLUMN IF NOT EXISTS secs real;
 
 -- Unstable internet: the open exam page (page_token) may lose the connection without voiding; answers are also kept on
 -- the server as a draft while the exam runs. offline_ms = total time the page was without internet.

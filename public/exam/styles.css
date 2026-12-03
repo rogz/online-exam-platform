@@ -308,3 +308,10 @@ textarea.essay { min-height: 160px; resize: vertical; }
 .theme-btn:hover { background: var(--bg); }
 .theme-btn .ti { font-size: 15px; line-height: 1; }
 @media (max-width: 560px) { .theme-btn .tl { display: none; } }
+
+/* Microphone check */
+.mic-panel { margin: 0 0 16px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; }
+.mic-panel p { margin: 0 0 10px; }
+.row-mic { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.mic-meter { flex: 1; min-width: 140px; max-width: 260px; height: 12px; border-radius: 6px; background: var(--border); overflow: hidden; }
+.mic-bar { height: 100%; width: 0; background: var(--ok); transition: width .1s linear; }

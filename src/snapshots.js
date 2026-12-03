@@ -1,6 +1,7 @@
 'use strict';
 /**
- * Camera snapshots (flagged "proof" pictures and random checks).
+ * Camera snapshots (flagged "proof" pictures and random checks) and microphone clips (kind 'audio').
+ * Sound clips are never put in the database: if the disk can't be written, the clip is dropped.
  * The pictures are kept as small JPEG files on the server's disk (not in the database, which has little room),
  * in SNAPSHOT_DIR (default: a "snapshots" folder next to the app folder, so deploys don't touch it).
  * The database keeps one row per picture. If the disk can't be written, the picture goes into the row instead.
@@ -15,21 +16,29 @@ const DIR = () => process.env.SNAPSHOT_DIR || path.resolve(__dirname, '..', '..'
 const KEEP_DAYS = 30;
 const fileOf = (name) => path.join(DIR(), path.basename(String(name)));
 
-/** Saves one picture; returns the new row's id. */
-async function save(attemptId, event, kind, bytes) {
+const EXT = { 'image/jpeg': 'jpg', 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a' };
+const FILE_RE = /^[0-9a-f-]{36}\.(jpg|webm|ogg|m4a)$/;
+
+/** Saves one picture (or sound clip, with opts.mime and opts.secs); returns the new row's id, or null if a clip couldn't be stored. */
+async function save(attemptId, event, kind, bytes, opts) {
+  const mime = (opts && opts.mime) || 'image/jpeg', audio = kind === 'audio';
   const id = crypto.randomUUID();
   let file = null;
   try {
     await fs.promises.mkdir(DIR(), { recursive: true });
-    await fs.promises.writeFile(fileOf(id + '.jpg'), bytes);
-    file = id + '.jpg';
+    await fs.promises.writeFile(fileOf(id + '.' + (EXT[mime] || 'jpg')), bytes);
+    file = id + '.' + (EXT[mime] || 'jpg');
   } catch (e) {
-    console.error('Snapshot not written to disk, keeping it in the database:', e.message);
+    console.error((audio ? 'Sound clip dropped' : 'Snapshot not written to disk, keeping it in the database') + ':', e.message);
+    if (audio) return null;
   }
-  await db.query('INSERT INTO attempt_snapshots (id, attempt_id, event, kind, mime, bytes, data, file) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
-    [id, attemptId, event, kind, 'image/jpeg', bytes.length, file ? null : bytes, file]);
+  await db.query('INSERT INTO attempt_snapshots (id, attempt_id, event, kind, mime, bytes, data, file, secs) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+    [id, attemptId, event, kind, mime, bytes.length, file ? null : bytes, file, (opts && opts.secs) || null]);
   return id;
 }
+
+/** The file on disk (for streaming, so sound can be skipped through), or null. */
+function pathOf(row) { return row && row.file ? fileOf(row.file) : null; }
 
 /** The picture's bytes, or null when it is gone. */
 async function read(row) {
@@ -75,7 +84,7 @@ async function cleanup() {
         AND COALESCE(x.end_at, s.at) < now() - ($1 || ' days')::interval RETURNING s.file`, [String(KEEP_DAYS)]);
   await unlinkAll(old);
   let names = [];
-  try { names = (await fs.promises.readdir(DIR())).filter((n) => /^[0-9a-f-]{36}\.jpg$/.test(n)); } catch (e) { return; }
+  try { names = (await fs.promises.readdir(DIR())).filter((n) => FILE_RE.test(n)); } catch (e) { return; }
   for (let i = 0; i < names.length; i += 1000) {
     const chunk = names.slice(i, i + 1000);
     const known = new Set((await db.many('SELECT file FROM attempt_snapshots WHERE file = ANY($1::text[])', [chunk])).map((r) => r.file));
@@ -87,4 +96,4 @@ async function cleanup() {
   }
 }
 
-module.exports = { save, read, purgeExams, countExams, maybeCleanup, cleanup, KEEP_DAYS, DIR };
+module.exports = { save, read, pathOf, EXT, purgeExams, countExams, maybeCleanup, cleanup, KEEP_DAYS, DIR };

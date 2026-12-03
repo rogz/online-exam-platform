@@ -267,6 +267,11 @@ table.list.exams tr.grouprow td { background: var(--panel-alt); padding: 0; bord
 table.exams tr[hidden] { display: none !important; }
 @media (max-width: 760px) { table.exams tr.grouprow { padding: 0; } table.exams tr.grouprow td { padding: 0; } }
 
+/* Sound clips in the answers dialog */
+.clips { display: grid; gap: 8px; }
+.clip { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.clip audio { height: 36px; max-width: 100%; }
+
 /* Grade sheet (class record) */
 .gs-wrap { overflow: auto; max-height: 70vh; border: 1px solid var(--line); border-radius: 4px; }
 table.gs { border-collapse: separate; border-spacing: 0; font-size: 12.5px; }

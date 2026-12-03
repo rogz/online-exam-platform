@@ -9,6 +9,7 @@
   const $ = (id) => document.getElementById(id);
 
   const state = {
+    mic: { required: false }, // microphone clips (exam setting)
     examId: new URLSearchParams(location.search).get('id') || new URLSearchParams(location.search).get('exam') || '',
     info: null,          // getExam response
     rules: { blurGraceSeconds: 0, requireMonitorCheck: true, blockCopyPaste: true },
@@ -165,7 +166,7 @@
       // Tablets and phones: no second-monitor check; leaving the exam app still voids it.
       setCheck('checkBrowser', true, 'Supported');
       setCheck('checkMonitor', true, 'Not checked on ' + (d === 'tablet' ? 'tablets' : 'phones'));
-      return devOk && cameraCheckPasses();
+      return devOk && cameraCheckPasses() && micCheckPasses();
     }
     const m = monitorStatus();
     const inSeb = !!(state.info.seb && state.info.seb.inSeb); // Safe Exam Browser blocks a second screen itself
@@ -180,7 +181,66 @@
     else setCheck('checkMonitor', m === 'single', m === 'single'
       ? 'One screen detected'
       : 'A second monitor is connected. Disconnect it to start the exam.');
-    return devOk && browserOk && m !== 'multiple' && cameraCheckPasses();
+    return devOk && browserOk && m !== 'multiple' && cameraCheckPasses() && micCheckPasses();
+  }
+
+  // ───────── Microphone clips ─────────
+
+  function micCheckPasses() {
+    if (!state.mic.required) return true;
+    const M = window.ExamMic;
+    if (!M.isOn()) { setCheck('checkMic', false, 'Turn on your microphone below.'); return false; }
+    if (!M.heard()) { setCheck('checkMic', false, 'Say a few words: the bar should move.'); return false; }
+    setCheck('checkMic', true, 'Working');
+    return true;
+  }
+
+  async function turnOnMic() {
+    $('micBtn').disabled = true;
+    $('micError').hidden = true;
+    let wasHeard = false;
+    try {
+      await window.ExamMic.start((lvl, heard) => {
+        $('micBar').style.width = Math.round(lvl * 100) + '%';
+        if (heard && !wasHeard) { wasHeard = true; refreshStartButton(); }
+      });
+      $('micBtn').hidden = true;
+      $('micTestBtn').hidden = false;
+    } catch (e) {
+      $('micError').textContent = e.message;
+      $('micError').hidden = false;
+      $('micBtn').disabled = false;
+    }
+    refreshStartButton();
+  }
+
+  async function testMic() {
+    const b = $('micTestBtn');
+    b.disabled = true; b.textContent = '● Recording… say something';
+    try {
+      const a = await window.ExamMic.testPlayback(3);
+      b.textContent = '▶ Playing back…';
+      await new Promise((r) => { a.addEventListener('ended', r); setTimeout(r, 5000); });
+    } catch (e) { $('micError').textContent = e.message; $('micError').hidden = false; }
+    b.disabled = false; b.textContent = '▶ Test: record 3 seconds and play back';
+  }
+
+  /** Sends one clip to the teacher. Failures are ignored (the exam goes on). */
+  function sendClip(blob, secs, reason) {
+    if (!state.attemptId) return;
+    const fr = new FileReader();
+    fr.onload = () => api('audioClip', { attemptId: state.attemptId, reason, secs: Math.round(secs * 10) / 10, dataUrl: fr.result }, 2).catch(() => {});
+    fr.readAsDataURL(blob);
+  }
+
+  function startMicClips(r) {
+    if (!state.mic.required || !window.ExamMic.isOn()) return;
+    const total = Math.max(0, (Number(state.rules.audioMinutes) || 2) * 60 - (Number(r.audioSecsUsed) || 0));
+    const clips = Math.floor(total / window.ExamMic.CLIP_S);
+    const e = state.info.exam;
+    const left = r.remainingMs !== null && r.remainingMs !== undefined ? r.remainingMs
+      : e.endMs ? e.endMs - (Date.now() + state.serverOffset) : 3600000;
+    window.ExamMic.startClips({ clips, durationMs: Math.max(60000, left), send: sendClip });
   }
 
   // ───────── Camera ─────────
@@ -488,6 +548,14 @@
     state.cam.required = exam.faceMode === 'START' || exam.faceMode === 'ALWAYS';
     state.cam.continuous = exam.faceMode === 'ALWAYS';
     state.cam.hands = state.cam.continuous && rules.handsCamera === true;
+    state.mic.required = rules.audioClips === true && !state.offline;
+    $('ruleMic').hidden = $('checkMic').hidden = $('micPanel').hidden = !state.mic.required;
+    if (state.mic.required) {
+      const mins = Number(rules.audioMinutes) || 2;
+      $('ruleMic').innerHTML = '🎙 <b>Your microphone records short sound clips during the exam</b>: about ' + mins + ' minute' + (mins === 1 ? '' : 's') +
+        ' in total, ' + window.ExamMic.CLIP_S + ' seconds at a time, at random moments and when it hears talking or noise. Work quietly, alone. ' +
+        'Only your teacher can listen to them; they are deleted 30 days after the exam closes (or sooner, when your teacher archives the exam).';
+    }
     $('ruleFullscreen').hidden = !needFullscreen();
     renderSeb();
     const fw = focusAllowed();
@@ -967,6 +1035,7 @@
       startRandomSnapshots();
       startFaceChecks();
     }
+    startMicClips(r);
     if (needFullscreen() && !document.fullscreenElement) showFsModal(false);
     tick();
     state.timerId = setInterval(tick, 250);
@@ -1609,6 +1678,7 @@
   }
 
   function stopCamera() {
+    if (window.ExamMic) window.ExamMic.stop();
     if (!state.cam.required) return;
     window.ExamCamera.stop();
     $('camFloat').hidden = true;
@@ -1845,6 +1915,8 @@
     });
     $('nextBtn').addEventListener('click', goNext);
     $('camBtn').addEventListener('click', turnOnCamera);
+    $('micBtn').addEventListener('click', turnOnMic);
+    $('micTestBtn').addEventListener('click', testMic);
     $('camPick').addEventListener('change', async () => {
       try { await window.ExamCamera.useCamera($('camPick').value); } catch (e) { $('camError').textContent = e.message; $('camError').hidden = false; }
       state.cam.faceChecked = false; if (window.ExamCamera.setMode) window.ExamCamera.setMode('face');

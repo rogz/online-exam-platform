@@ -19,7 +19,7 @@ function createApp() {
     res.set('X-Content-Type-Options', 'nosniff');
     res.set('Referrer-Policy', 'same-origin');
     res.set('X-Frame-Options', 'DENY');
-    res.set('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+    res.set('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=()'); // microphone: exams that record sound clips
     next();
   });
 

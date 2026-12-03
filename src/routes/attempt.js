@@ -343,6 +343,7 @@ const actions = {
           studentId: req.user.student_no || req.user.email,
           studentName: req.user.name,
           resumed, reconnects: attempt.reconnects || 0, isRetake: !!attempt.is_retake, cameraWarningsUsed: Number(attempt.warnings) || 0, focusWarningsUsed: Number(attempt.focus_warnings) || 0,
+          audioSecsUsed: resumed && exam.options.audioClips ? Number((await q(`SELECT COALESCE(sum(secs), 0) AS s FROM attempt_snapshots WHERE attempt_id = $1 AND kind = 'audio'`, [attempt.id])).rows[0].s) : 0,
           deadlineMs: deadline ? deadline.getTime() : null,
           remainingMs: deadline ? Math.max(0, deadline.getTime() - now.getTime()) : null,
           questions: core.attemptQuestions(exam, pool, attempt.id).map((qq) => core.publicQuestion(qq, exam, attempt.id)),
@@ -540,6 +541,27 @@ const actions = {
     const event = random ? 'RANDOM' : VIOLATION_LABELS[b.event] ? b.event : 'CAMERA';
     await snapshots.save(a.id, event, kind, bytes);
     return { saved: true };
+  },
+
+  /** A microphone clip (≤ 25 s) while the exam is open, up to the exam's total minutes for this attempt. */
+  async audioClip(req) {
+    const b = req.body;
+    if (!isUuid(b.attemptId)) throw fail(404, 'NO_ATTEMPT', 'This exam session was not found.');
+    const a = await db.one('SELECT * FROM attempts WHERE id = $1 AND student_id = $2', [b.attemptId, req.user.id]);
+    if (!a) throw fail(404, 'NO_ATTEMPT', 'This exam session was not found.');
+    const exam = await examOfAttempt((sql, p) => db.query(sql, p), a);
+    if (!exam.options.audioClips) return { saved: false };
+    const justEnded = a.status !== STATUS.IN_PROGRESS && Date.now() - new Date(a.submitted_at || a.voided_at || 0).getTime() < 2 * 60000; // a clip still on its way
+    if (a.status !== STATUS.IN_PROGRESS && !justEnded) return { saved: false };
+    const m = String(b.dataUrl || '').match(/^data:(audio\/(?:webm|ogg|mp4))(?:;[^,;]*)*;base64,([A-Za-z0-9+/=]+)$/);
+    if (!m) throw fail(400, 'BAD_INPUT', 'Bad sound clip.');
+    const bytes = Buffer.from(m[2], 'base64');
+    if (bytes.length > 400 * 1024) throw fail(413, 'TOO_LARGE', 'Sound clip too large.');
+    const secs = Math.min(25, Math.max(0.5, Number(b.secs) || 20));
+    const used = Number((await db.one(`SELECT COALESCE(sum(secs), 0) AS s FROM attempt_snapshots WHERE attempt_id = $1 AND kind = 'audio'`, [a.id])).s);
+    if (used + secs > exam.options.audioMinutes * 60 + 5) return { saved: false };
+    const id = await snapshots.save(a.id, b.reason === 'SOUND' ? 'SOUND' : 'RANDOM', 'audio', bytes, { mime: m[1], secs });
+    return { saved: !!id };
   },
 
   async lockAnswer(req) {

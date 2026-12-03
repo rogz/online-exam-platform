@@ -60,6 +60,7 @@
           <li id="ruleSeb" hidden>🔒 <b>This exam runs in Safe Exam Browser.</b> While it is open you cannot use other apps, other websites, screen sharing or remote control, or a second screen.</li>
           <li id="ruleFullscreen" hidden>⛶ <b>The exam runs in full screen.</b> Leaving full screen (for example by pressing Esc) counts like leaving the exam.</li>
           <li id="ruleCamera" hidden></li>
+          <li id="ruleMic" hidden></li>
           <li id="ruleCalc" class="rule-calc" hidden>🧮 <b>Using a calculator? Keep it flat on your desk, below the camera.</b> Do not hold it up near your face or screen: the camera can mistake it for a phone, and that counts as a warning.</li>
           <li id="ruleNav" hidden></li>
           <li>The timer starts when you click <i>Start exam</i>. When time runs out, your answers are submitted automatically.</li>
@@ -75,6 +76,7 @@
           <li id="checkBrowser"><span class="dot"></span><span class="label">Browser</span></li>
           <li id="checkMonitor"><span class="dot"></span><span class="label">Monitors</span></li>
           <li id="checkCamera" hidden><span class="dot"></span><span class="label">Camera</span></li>
+          <li id="checkMic" hidden><span class="dot"></span><span class="label">Microphone</span></li>
         </ul>
       </div>
 
@@ -92,6 +94,16 @@
           <label class="cam-pick" id="camPickWrap" hidden>Camera <select id="camPick" aria-label="Choose a camera"></select></label>
           <p class="muted small">The camera picture is checked on this computer only. It is not recorded or uploaded.</p>
         </div>
+      </div>
+
+      <div class="mic-panel" id="micPanel" hidden>
+        <p>🎙 This exam records short sound clips. Turn on your microphone and <b>say a few words</b>: the bar should move.</p>
+        <div class="row-mic">
+          <button type="button" class="btn" id="micBtn">Turn on microphone</button>
+          <div class="mic-meter" aria-hidden="true"><div class="mic-bar" id="micBar"></div></div>
+          <button type="button" class="btn" id="micTestBtn" hidden>▶ Test: record 3 seconds and play back</button>
+        </div>
+        <p class="error" id="micError" hidden></p>
       </div>
 
       <div class="seb-panel" id="sebPanel" hidden>
@@ -259,6 +271,7 @@
 <script src="/exam/qtext.js"></script>
   <script src="/vendor/qrcode.js"></script>
   <script src="/exam/camera.js"></script>
+  <script src="/exam/mic.js"></script>
   <script src="/exam/app.js"></script>
 </body>
 </html>

@@ -1072,6 +1072,70 @@ fs.mkdirSync(SHOTS, { recursive: true });
   }, snap.attemptId);
   ok(strikes.join(',') === 'IN_PROGRESS/warned,IN_PROGRESS/warned,VOIDED', 'with 2 camera warnings set, the 3rd phone detection voids (' + strikes.join(', ') + ')');
 
+  // ── Microphone clips: check before starting, clips saved up to the exam's minutes, played and downloaded by the teacher, deleted after 30 days ──
+  const micExam = await teacher.evaluate(async () => {
+    const post = async (u, b) => (await fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify(b) })).json();
+    const cls = (await (await fetch('/api/teacher/classes')).json()).classes[0];
+    const q = (await (await fetch('/api/teacher/questions')).json()).questions.find((x) => x.type === 'TF');
+    const x = (await post('/api/teacher/exams', { classId: cls.id, title: 'Sound clip quiz', questionIds: [q.id], faceMode: 'OFF', options: { audioClips: true, audioMinutes: 2, securityLevel: 'CUSTOM', focusWarnings: 3 },
+      timeLimitMinutes: 10, startAt: new Date(Date.now() - 60000).toISOString(), endAt: new Date(Date.now() + 3600000).toISOString() })).exam;
+    await post('/api/teacher/exams/' + x.id, { publish: true });
+    return x.id;
+  });
+  await teacher.goto(BASE + '/teacher#exam/' + micExam); await teacher.waitForSelector('#oAudio');
+  ok((await teacher.isChecked('#oAudio')) && (await teacher.inputValue('#oAudioMin')) === '2', 'exam editor shows "Record microphone clips: 2 minutes"');
+  const micBrowser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
+  const micCtx = await micBrowser.newContext({ viewport: { width: 1280, height: 860 }, permissions: ['microphone'], storageState: await student.context().storageState() });
+  await micCtx.addInitScript(() => { Object.defineProperty(Screen.prototype, 'isExtended', { configurable: true, get() { return false; } }); });
+  const mic = await micCtx.newPage();
+  mic.on('pageerror', (e) => errors.push('mic page: ' + e.message));
+  await mic.goto(BASE + '/exam?id=' + micExam); await mic.waitForSelector('#screen-rules:not([hidden])');
+  ok((await mic.textContent('#ruleMic')).includes('about 2 minutes in total') && await mic.isVisible('#micPanel'), 'students are told about the sound clips and asked to test the microphone');
+  await mic.check('#agree');
+  ok(await mic.isDisabled('#startBtn'), 'the exam can\'t start before the microphone works');
+  await mic.click('#micBtn');
+  await mic.waitForSelector('#checkMic.ok', { timeout: 15000 });
+  await mic.waitForFunction(() => !document.querySelector('#startBtn').disabled);
+  ok(await mic.isVisible('#micTestBtn'), 'the microphone check passes when the sound bar moves; a play-back test is offered');
+  await shot(mic, '28-mic-check');
+  await mic.click('#startBtn'); await mic.waitForSelector('#screen-exam:not([hidden])');
+  const micAid = (await dbOne('SELECT id FROM attempts WHERE exam_id = $1', [micExam])).id;
+  const clip = await mic.evaluate(async (aid) => {
+    const r = await window.ExamMic.record(2);
+    const dataUrl = await new Promise((res) => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(r.blob); });
+    const post = async (b) => (await fetch('/api/attempt', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify(b) })).json();
+    const first = await post({ action: 'audioClip', attemptId: aid, reason: 'SOUND', secs: r.secs, dataUrl });
+    const more = [];
+    for (let i = 0; i < 6; i++) more.push((await post({ action: 'audioClip', attemptId: aid, reason: 'RANDOM', secs: 25, dataUrl })).saved);
+    return { first: first.saved, more, type: r.blob.type, kb: Math.round(r.blob.size / 1024) };
+  }, micAid);
+  ok(clip.first === true && clip.type.startsWith('audio/'), 'the browser records a sound clip and the server saves it (' + clip.type + ', ' + clip.kb + ' KB for 2 s)');
+  ok(clip.more.join() === 'true,true,true,true,false,false', 'no more than the exam\'s 2 minutes of sound are kept per student (' + clip.more.join() + ')');
+  await mic.close(); await micBrowser.close();
+  await teacher.goto(BASE + '/teacher#results/' + micExam); await teacher.waitForSelector('#evidenceAll');
+  ok((await teacher.textContent(`tr:has([data-answers="${micAid}"])`)).includes('🎙 5'), 'Results show how many sound clips each student has');
+  await teacher.click(`[data-answers="${micAid}"]`); await teacher.waitForSelector('.clip audio');
+  ok((await teacher.$$('.clip audio')).length === 5 && (await teacher.textContent('.dialog')).includes('Talking or noise heard') && await teacher.isVisible('#evidenceOne'), 'the teacher can play each clip in the answers window');
+  const micDl = await teacher.evaluate(async ([examId, aid]) => {
+    const r = await (await fetch('/api/teacher/exams/' + examId + '/attempts/' + aid)).json();
+    const u = '/api/teacher/exams/' + examId + '/attempts/' + aid + '/snapshots/' + r.snapshots[0].id;
+    const part = await fetch(u, { headers: { Range: 'bytes=0-99' } });
+    const z1 = await fetch('/api/teacher/exams/' + examId + '/attempts/' + aid + '/evidence.zip'), b1 = new Uint8Array(await z1.arrayBuffer());
+    const z2 = await fetch('/api/teacher/exams/' + examId + '/evidence.zip'), b2 = new Uint8Array(await z2.arrayBuffer());
+    const txt = (b) => new TextDecoder('latin1').decode(b);
+    return { range: part.status, type: part.headers.get('content-type'), one: z1.headers.get('content-type') + ' ' + (b1[0] === 0x50 && b1[1] === 0x4b),
+      oneHas: txt(b1).includes('index.html') && (txt(b1).match(/sound-(noise|random)\.(webm|ogg|m4a)/g) || []).length, allHas: /\/index\.html/.test(txt(b2)) && /\/\d\d [\d-]+ sound-/.test(txt(b2)) && txt(b2).includes('index.html') };
+  }, [micExam, micAid]);
+  await teacher.click('.dialog .btn:has-text("Close")');
+  ok(micDl.range === 206 && micDl.type.startsWith('audio/'), 'clips are streamed (the player can skip back and forth)');
+  ok(micDl.one === 'application/zip true' && micDl.oneHas >= 10, 'Download gives a .zip with the student\'s clips and a page that shows them');
+  ok(micDl.allHas, 'Download all gives a .zip with a folder per student and a list');
+  ok(fs.readdirSync(process.env.SNAPSHOT_DIR).filter((n) => /\.(webm|ogg|m4a)$/.test(n)).length === 5, 'the clips are files on the server disk, not in the database');
+  await db.query(`UPDATE exams SET end_at = now() - interval '31 days' WHERE id = $1`, [micExam]);
+  await require('../src/snapshots').cleanup();
+  ok((await dbOne(`SELECT count(*)::int AS n FROM attempt_snapshots WHERE kind = 'audio'`)).n === 0 && fs.readdirSync(process.env.SNAPSHOT_DIR).filter((n) => /\.(webm|ogg|m4a)$/.test(n)).length === 0,
+    'sound clips are deleted 30 days after the exam closes');
+
   // ── Passwords: admin reset (forgiving temporary code), forced new password, forgot-password email ──
   const pwUser = await newUser();
   // the page may move to the sign-in page by itself at the same moment (after signing out): that is fine

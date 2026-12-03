@@ -179,6 +179,16 @@ students. Time zone Asia/Manila. Students often use phones for everything except
   turned on; one at a random moment in each part of the hour; 240 px grayscale ≈3–5 KB; the server refuses more
   than the hourly number). Students are told on the rules screen. Rules screen reminds students to keep calculators
   flat (a calculator held up can look like a phone).
+- **Microphone clips** (per exam, off by default; `audioClips`, `audioMinutes` 1–5, default 2; `public/exam/mic.js`): works
+  with or without the camera. Rules screen tells students; a Microphone check (sound bar must move, optional 3-second
+  record-and-play-back) gates Start. During the exam: 20-second clips (Opus/WebM at 24 kbps ≈ 60 KB; Safari mp4), one in
+  each equal part of the exam (time left, or until it closes; 60 min if neither) at a random moment, or earlier when the
+  loudness stays high ~2 s (event `SOUND`, else `RANDOM`). Server action `audioClip`: ≤ 400 KB, the attempt's total
+  seconds ≤ minutes×60 (+5), also accepted up to 2 min after submit/void. Stored like snapshots (`attempt_snapshots`,
+  kind `audio`, `secs`), files only (never in the database), streamed with range requests. Not with offline (downloaded)
+  exams. Needs `Permissions-Policy: microphone=(self)` (server.js) and `allowAudioCapture` in the SEB settings.
+  **Download pictures & sound** (`src/evidence.js`): Results → "⬇ Pictures & sound (.zip)" (a folder per student and a
+  list) and per student in the answers window; each folder has an `index.html` with the pictures, players and events.
 - **Snapshot storage and deletion** (`src/snapshots.js`): picture files on the server disk (`SNAPSHOT_DIR`, default
   `~/exam-wizard/snapshots`, outside the app folder), one database row each (picture in the row only if the disk
   fails). Deleted permanently when the exam or its class is archived (the teacher is warned with the count), and
@@ -239,8 +249,9 @@ students. Time zone Asia/Manila. Students often use phones for everything except
 
 ## Decisions and why
 - Students never see correct answers (only the total score, if allowed): keys stay on the server.
-- No audio monitoring (can't tell who is talking; false alarms in labs; privacy). No video recording; only small
-  snapshots when flagged, disclosed on the rules screen (Philippine Data Privacy Act).
+- Sound: no live audio monitoring or voice "detection" that voids (can't tell who is talking; false alarms in labs).
+  Instead optional short microphone clips the teacher listens to (owner's request: default 2 min, max 5, kept 30 days),
+  disclosed on the rules screen. No video recording; only small snapshots (Philippine Data Privacy Act).
 - Archiving an exam doesn't change what students see; archiving a class hides it from them. Both delete the camera
   snapshots (to save space and keep personal data no longer than needed).
 - **Sign-up spam check** ("I'm not a robot", `src/human.js`, `public/assets/human-check.js`): no outside service or keys.
@@ -253,7 +264,6 @@ students. Time zone Asia/Manila. Students often use phones for everything except
   raise the puzzle size or add Cloudflare Turnstile.
 
 ## Open ideas (not built)
-- Talking detection for take-home exams (optional, off by default).
 - Faster phone checks (every 0.5 s) on fast computers.
 - Nightly database backups to S3 / server; moving the database to the server after a memory upgrade.
 - Sending scores back to Google Classroom.

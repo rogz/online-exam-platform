@@ -700,6 +700,8 @@ router.get('/exams/:id/results', async (req, res) => {
             (SELECT count(*) FROM violations v WHERE v.attempt_id = a.id AND v.event IN ('INPUT_NO_HANDS', 'INPUT_HANDS_STILL'))::int AS hand_checks,
             (SELECT detail FROM violations v WHERE v.attempt_id = a.id AND v.event = 'SEB' LIMIT 1) AS seb_note,
             (SELECT count(*) FROM responses r WHERE r.attempt_id = a.id AND r.note <> '' AND NOT r.note_checked)::int AS to_check,
+            (SELECT count(*) FROM attempt_snapshots s WHERE s.attempt_id = a.id AND s.kind <> 'audio')::int AS pictures,
+            (SELECT count(*) FROM attempt_snapshots s WHERE s.attempt_id = a.id AND s.kind = 'audio')::int AS clips,
             (SELECT updated_at FROM avatars av WHERE av.user_id = u.id) AS avatar_updated
        FROM attempts a JOIN users u ON u.id = a.student_id WHERE a.exam_id = $1 ORDER BY u.name, a.started_at`, [x.id]);
   attempts.forEach((a) => { a.avatarUrl = auth.avatarUrl(a.student_id, a.avatar_updated); });
@@ -788,7 +790,7 @@ router.get('/exams/:id/attempts/:aid', async (req, res) => {
     ok: true, attempt: a,
     responses: await db.many('SELECT * FROM responses WHERE attempt_id = $1 ORDER BY position', [a.id]),
     events: await db.many('SELECT * FROM violations WHERE attempt_id = $1 ORDER BY at', [a.id]),
-    snapshots: await db.many('SELECT id, event, kind, bytes, at FROM attempt_snapshots WHERE attempt_id = $1 ORDER BY at', [a.id]),
+    snapshots: await db.many('SELECT id, event, kind, mime, bytes, secs, at FROM attempt_snapshots WHERE attempt_id = $1 ORDER BY at', [a.id]),
   });
 });
 
@@ -797,9 +799,30 @@ router.get('/exams/:id/attempts/:aid/snapshots/:sid', async (req, res) => {
   if (!isUuid(req.params.aid) || !isUuid(req.params.sid)) throw fail(404, 'NOT_FOUND', 'Picture not found.');
   const img = await db.one(`SELECT s.mime, s.data, s.file FROM attempt_snapshots s JOIN attempts a ON a.id = s.attempt_id
                              WHERE s.id = $1 AND a.id = $2 AND a.exam_id = $3`, [req.params.sid, req.params.aid, x.id]);
+  // sound clips are streamed from the file, so the player can skip back and forth
+  if (img && img.file && img.mime.startsWith('audio/')) {
+    return res.sendFile(snapshots.pathOf(img), { headers: { 'Content-Type': img.mime, 'Cache-Control': 'private, max-age=86400' } }, (e) => {
+      if (e && !res.headersSent) res.status(404).json({ ok: false, error: 'Sound clip not found.' });
+    });
+  }
   const bytes = img && await snapshots.read(img);
   if (!bytes) throw fail(404, 'NOT_FOUND', 'Picture not found.');
   res.set('Content-Type', img.mime).set('Cache-Control', 'private, max-age=86400').send(bytes);
+});
+
+/** Pictures and sound clips with a page that shows them: one student, or every student of the exam (a folder each). */
+const sendZip = (res, z) => res.set('Content-Type', 'application/zip')
+  .set('Content-Disposition', `attachment; filename="${z.name.replace(/[^\w\- ().]+/g, '_')}.zip"; filename*=UTF-8''${encodeURIComponent(z.name + '.zip')}`).send(z.buffer);
+router.get('/exams/:id/attempts/:aid/evidence.zip', async (req, res) => {
+  const x = await mine('exams', req.params.id, req.user.id, 'Exam');
+  if (!isUuid(req.params.aid)) throw fail(404, 'NOT_FOUND', 'Attempt not found.');
+  const z = await require('../evidence').forAttempt(x, req.params.aid);
+  if (!z) throw fail(404, 'NOT_FOUND', 'Attempt not found.');
+  sendZip(res, z);
+});
+router.get('/exams/:id/evidence.zip', async (req, res) => {
+  const x = await mine('exams', req.params.id, req.user.id, 'Exam');
+  sendZip(res, await require('../evidence').forExam(x));
 });
 
 router.post('/exams/:id/attempts/:aid', async (req, res) => {

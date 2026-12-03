@@ -56,6 +56,8 @@ const DEFAULT_OPTIONS = {
   handsCamera: false,      // camera exams: watch the hands and desk (the face is checked before starting)
   faceChecks: true,        // with handsCamera: also ask for the face at random times during the exam
   blockVirtualCamera: false, // refuse camera software (OBS, ManyCam …) that can play a recorded video
+  audioClips: false,       // record short microphone clips (20 s) at random moments and when there is talking or noise
+  audioMinutes: 2,         // total length of the clips per student (1 to 5 minutes)
 };
 
 /** Camera software that can show a recorded video instead of the real camera (OBS Virtual Camera, ManyCam …). */
@@ -97,6 +99,8 @@ function examOptions(raw) {
     handsCamera: o.handsCamera === true,
     faceChecks: o.faceChecks !== false,
     blockVirtualCamera: o.blockVirtualCamera === true,
+    audioClips: o.audioClips === true && o.offlineMode !== true, // not for exams taken from a downloaded copy
+    audioMinutes: Math.min(5, Math.max(1, Math.round(num(o.audioMinutes, 2, 1)))),
   };
 }
 

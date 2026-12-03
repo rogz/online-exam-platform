@@ -647,6 +647,10 @@
           <label class="check"><input type="checkbox" id="ePrev"${v('camera_preview', true) ? ' checked' : ''}> Show students their camera preview</label>
           <div class="row" style="gap:6px;align-items:center"><label class="check" style="margin:0"><input type="checkbox" id="oRandSnap"${o.randomSnapshots ? ' checked' : ''}> Take random snapshots:</label>
             <input type="number" id="oSnapHour" min="1" max="30" value="${o.snapshotsPerHour || 6}" style="width:70px" aria-label="Random snapshots per hour"> <span>per hour</span></div>
+          <div class="row" style="gap:6px;align-items:center;margin-top:6px"><label class="check" style="margin:0"><input type="checkbox" id="oAudio"${o.audioClips ? ' checked' : ''}> 🎙 Record microphone clips:</label>
+            <input type="number" id="oAudioMin" min="1" max="5" value="${o.audioMinutes || 2}" style="width:70px" aria-label="Minutes of sound per student"> <span>minutes in total per student (at most 5)</span></div>
+          <div class="hint">20-second clips at random moments, and when the microphone hears talking or noise. Students test their microphone before starting and are told on the rules screen.
+            About 0.6 MB per student for 5 minutes. Deleted 30 days after the exam closes, or when you archive the exam. Not for exams taken from a downloaded copy (offline).</div>
           <div class="hint" id="randSnapHint">Small pictures at random times, as an extra check (camera exams monitored throughout). Students are told on the rules screen. Deleted when you archive the exam or class, or 30 days after the exam closes.</div>
           <details><summary class="small" style="cursor:pointer;margin:6px 0">Advanced settings</summary>
             <div class="grid2" style="margin-top:8px">
@@ -875,6 +879,7 @@
         offlineMode: ($('input[name=eNet]:checked') || {}).value === 'OFFLINE',
         securityLevel: secLevel, requireSEB: $('#oSEB').checked, requireFullscreen: $('#oFs').checked,
         handsCamera: $('#oHands').checked && $('#eFace').value === 'ALWAYS', faceChecks: $('#oFaceChecks').checked, blockVirtualCamera: $('#oVirt').checked,
+        audioClips: $('#oAudio').checked, audioMinutes: $('#oAudioMin').value,
         pointsRule: { mode: pr.mode, all: pr.all, byType: pr.byType, byTopic: pr.byTopic } },
     });
     async function save() {
@@ -921,7 +926,8 @@
     const avg = sub.length ? Math.round(sub.reduce((s, a) => s + (a.percent || 0), 0) / sub.length * 10) / 10 : null;
     view.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:12px"><h1 style="margin:0">${esc(r.exam.title)} — results</h1>
       <div class="row"><a class="btn" href="#exam/${id}">Edit exam</a><a class="btn" href="/api/teacher/exams/${id}/export.csv">Download results (CSV)</a>
-      <a class="btn" href="/api/teacher/exams/${id}/export.csv?detail=1">Download all answers (CSV)</a></div></div>
+      <a class="btn" href="/api/teacher/exams/${id}/export.csv?detail=1">Download all answers (CSV)</a>${r.attempts.some((a) => a.pictures || a.clips)
+        ? `<a class="btn" id="evidenceAll" href="/api/teacher/exams/${id}/evidence.zip" title="Camera pictures and sound clips, one folder per student (a .zip file)">⬇ Pictures &amp; sound (.zip)</a>` : ''}</div></div>
       <div class="statgrid" style="margin-bottom:16px">
         <div class="stat"><b>${sub.length}</b><span>Submitted</span></div>
         <div class="stat"><b>${avg === null ? '—' : avg + '%'}</b><span>Average</span></div>
@@ -950,7 +956,8 @@
           ${a.score !== null ? '<div class="score">' + a.score + ' / ' + a.max_score + ' <span class="muted">(' + a.percent + '%)</span></div>' : ''}${a.pending_essays ? '<div class="small" style="color:var(--warn)">' + a.pending_essays + ' to grade</div>' : ''}${a.to_check ? '<div class="small" style="color:var(--warn)" title="Close spelling, a number just outside the range, or a different unit: open Answers to decide">⚠ ' + a.to_check + ' to check</div>' : ''}</td>
         <td data-label="Time" class="small"><div class="nowrap">${esc(App.fmtDate(a.started_at))}</div>${a.submitted_at ? '<div class="muted nowrap">→ ' + esc(endText) + ' · ' + mins + ' min</div>' : ''}</td>
         <td data-label="Notes" class="small">${shortReason ? '<div class="bad-text" title="' + esc(reason) + '">' + esc(shortReason) + '</div>' : ''}${a.focus_warnings ? '<div>' + a.focus_warnings + ' tab warning' + (a.focus_warnings === 1 ? '' : 's') + '</div>' : ''}${a.warnings ? '<div>' + a.warnings + ' camera warning' + (a.warnings === 1 ? '' : 's') + '</div>' : ''}${a.hand_checks ? '<div class="bad-text" title="Keys or clicks while no hands were moving on camera: someone else may have been controlling the computer. See Answers → Events.">🖐 ' + a.hand_checks + ' to check (typing, hands not moving)</div>' : ''}${a.seb_note ? '<div title="' + esc(a.seb_note) + '">🔒 ' + (a.seb_note.includes('verified (') ? 'Safe Exam Browser ✓' : 'Safe Exam Browser (not verified)') + '</div>' : ''}${a.reconnects ? '<div>' + a.reconnects + ' reconnect' + (a.reconnects === 1 ? '' : 's') + '</div>' : ''}${Number(a.offline_ms) >= 60000 ? '<div title="The internet was down; the exam page stayed open and kept checking">📶 Offline ' + Math.round(a.offline_ms / 60000) + ' min</div>' : ''}${Array.isArray(a.review) && a.review.length ? '<div style="color:var(--bad)" title="' + esc(a.review.join('\n')) + '">⚠ Check: ' + esc(a.review[0]) + (a.review.length > 1 ? ' (+' + (a.review.length - 1) + ' more)' : '') + '</div>' : ''}${a.receipt ? '<div class="muted">Receipt ' + esc(a.receipt) + '</div>' : ''}${a.page_errors ? '<div style="color:var(--warn)" title="The exam page had an unexpected problem; see Answers → Events (PAGE_ERROR)">⚠ Page problem (' + a.page_errors + ')</div>' : ''}${a.sent_late ? '<div style="color:var(--warn)" title="Finished while offline; the answers were sent when the internet came back. See Answers → Events.">⏳ Sent after the internet came back</div>' : ''}<div class="muted">${esc(a.device || '')}</div></td>
-        <td class="actions"><button type="button" class="btn small" data-answers="${a.id}">Answers</button>
+        <td class="actions"><button type="button" class="btn small" data-answers="${a.id}">Answers</button>${a.pictures || a.clips
+          ? `<div class="small muted" title="Saved camera pictures and sound clips">${a.pictures ? '📷 ' + a.pictures : ''}${a.pictures && a.clips ? ' · ' : ''}${a.clips ? '🎙 ' + a.clips : ''}</div>` : ''}
           ${a.status !== 'IN_PROGRESS' ? `<label class="check small" title="Let this student take the exam again"><input type="checkbox" data-retake="${a.id}"${a.allow_retake ? ' checked' : ''}> Allow retake</label>` : ''}</td></tr>`;
       }).join('')
       : '<tr><td colspan="5"><div class="empty">Nobody has started this exam yet.</div></td></tr>'}
@@ -1130,7 +1137,12 @@
           value="${x.points_earned === null ? '' : x.points_earned}" style="width:90px"${x.type === 'ESSAY' && x.points_earned === null ? ' placeholder="grade"' : ''}> <span class="muted">/ ${x.max_points}</span></div></div>`).join('')
         : '<div class="empty">No answers recorded (the exam was not submitted).</div>'}
       <h3 style="margin-top:14px">Events</h3>${r.events.length ? '<table class="list"><tbody>' + r.events.map((e) => `<tr><td class="nowrap small">${esc(App.fmtDate(e.at))}</td><td><b>${esc(e.event)}</b><div class="small muted">${esc(e.detail)}</div></td></tr>`).join('') + '</tbody></table>' : '<p class="muted small">No events.</p>'}
-      ${(r.snapshots || []).length ? '<h3 style="margin-top:14px">Camera snapshots</h3><div class="snaps">' + r.snapshots.map((sn) => {
+      ${(r.snapshots || []).length ? `<div class="row" style="margin-top:14px"><a class="btn small" href="/api/teacher/exams/${examId}/attempts/${attemptId}/evidence.zip" id="evidenceOne">⬇ Download this student's pictures &amp; sound (.zip)</a></div>` : ''}
+      ${(r.snapshots || []).some((sn) => sn.kind === 'audio') ? '<h3 style="margin-top:14px">Sound clips</h3><div class="clips">' + r.snapshots.filter((sn) => sn.kind === 'audio').map((sn) => {
+        const u = '/api/teacher/exams/' + examId + '/attempts/' + attemptId + '/snapshots/' + sn.id;
+        return `<div class="clip"><audio controls preload="none" src="${u}"></audio><span class="small"><b>${sn.event === 'SOUND' ? 'Talking or noise heard' : 'Random clip'}</b> · ${esc(App.fmtDate(sn.at))}${sn.secs ? ' · ' + Math.round(sn.secs) + ' s' : ''}</span></div>`;
+      }).join('') + '</div>' : ''}
+      ${(r.snapshots || []).some((sn) => sn.kind !== 'audio') ? '<h3 style="margin-top:14px">Camera snapshots</h3><div class="snaps">' + r.snapshots.filter((sn) => sn.kind !== 'audio').map((sn) => {
         const u = '/api/teacher/exams/' + examId + '/attempts/' + attemptId + '/snapshots/' + sn.id;
         return `<a href="${u}" target="_blank" rel="noopener" class="snap${sn.kind === 'random' ? ' random' : ''}"><img src="${u}" alt="Camera snapshot" loading="lazy"><span><b>${sn.kind === 'random' ? 'Random check' : esc(sn.event)}</b><br>${esc(App.fmtDate(sn.at))}</span></a>`;
       }).join('') + '</div>' : ''}`, {

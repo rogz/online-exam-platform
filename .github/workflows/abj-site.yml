@@ -1,0 +1,36 @@
+# Company website (abnjworks.com) on the same server: started by hand (Actions → this workflow → Run workflow).
+# "inspect" only reads; "update" brings the site up to date with github.com/marven2320/abj_website (main).
+# Uses the same secrets as the Exam Wizard deploy (SSH_HOST, SSH_USER, SSH_KEY). See deploy/abj-site.sh.
+name: Company website (abnjworks.com)
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: What to do
+        type: choice
+        options: [inspect, update]
+        default: inspect
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Run on the server
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          TASK: ${{ inputs.task }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/server.pem
+          chmod 400 ~/.ssh/server.pem
+          ssh-keyscan -T 20 "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          ssh -i ~/.ssh/server.pem -o IdentitiesOnly=yes "$SSH_USER@$SSH_HOST" "bash -s -- $TASK" < deploy/abj-site.sh

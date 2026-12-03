@@ -67,9 +67,10 @@ if [ "$TASK" = "update" ]; then
     sudo cp -a "$T/." "$ROOT/" && sudo chown -R "$OWNER:$GROUP" "$ROOT"
     rm -rf "$T"
   fi
-  CODE=$(curl -s -o /tmp/abj-check.html -w "%{http_code}" -H "Host: $HOSTNAME_ABJ" http://127.0.0.1/)
-  if [ "$CODE" = "200" ] || [ "$CODE" = "301" ] || [ "$CODE" = "302" ]; then
-    echo "Site answers ($CODE). \"Exam Wizard\" in the page: $(sudo grep -c 'Exam Wizard' "$ROOT/index.html")"
+  # the real page over https, from this server (no DNS needed)
+  CODE=$(curl -s -o /tmp/abj-check.html -w "%{http_code}" --resolve "$HOSTNAME_ABJ:443:127.0.0.1" "https://$HOSTNAME_ABJ/")
+  if [ "$CODE" = "200" ] && grep -q "AB&amp;J" /tmp/abj-check.html; then
+    echo "Site answers ($CODE). \"Exam Wizard\" in the live page: $(grep -c 'Exam Wizard' /tmp/abj-check.html) times."
   else
     echo "The site answered $CODE after the update; putting the backup back."
     sudo tar xzf "$BK" -C "$ROOT" && echo "Backup restored."

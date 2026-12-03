@@ -597,7 +597,7 @@
     // Parts by question type (Part I, Part II …); numbering restarts in each part
     const PARTS_DEFAULT = [{ title: 'Part I – Multiple choice and true/false', instructions: '', types: ['MC', 'TF'] },
       { title: 'Part II – Fill in the blank', instructions: '', types: ['FIB'] }, { title: 'Part III – Essay', instructions: '', types: ['ESSAY'] }];
-    let parts = ((x && x.options && x.options.parts) || []).map((p) => ({ title: p.title, instructions: p.instructions || '', types: [...p.types] }));
+    let parts = ((x && x.options && x.options.parts) || []).map((p) => ({ title: p.title, instructions: p.instructions || '', types: [...p.types], topics: [...(p.topics || [])], bonus: !!p.bonus }));
     const topics = [...new Set(qs.map((q) => q.topic).filter(Boolean))].sort();
     const v = (k, d) => (x && x[k] !== null && x[k] !== undefined ? x[k] : d);
     const opt = (val, cur, label) => `<option value="${val}"${val === cur ? ' selected' : ''}>${label}</option>`;
@@ -757,28 +757,47 @@
       const box = $('#partsBox');
       if (!box) return;
       const present = {}; order.forEach((qid) => { const q = qs.find((y) => y.id === qid); if (q) present[q.type] = (present[q.type] || 0) + 1; });
-      const missing = Object.keys(present).filter((t) => !parts.some((p) => p.types.includes(t)));
+      const nt = (t) => String(t || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      const partOf = (q) => { let i = q.topic ? parts.findIndex((p) => p.topics.length && p.topics.some((t) => nt(t) === nt(q.topic)) && (!p.types.length || p.types.includes(q.type))) : -1;
+        if (i === -1) i = parts.findIndex((p) => !p.topics.length && p.types.includes(q.type)); return i; };
+      const inPart = parts.map(() => ({ n: 0, pts: 0 })); let unplaced = 0;
+      order.forEach((qid) => { const q = qs.find((y) => y.id === qid); if (!q) return; const i = partOf(q); if (i === -1) unplaced++; else { inPart[i].n++; inPart[i].pts += q.points; } });
+      const selTopics = [...new Set(order.map((qid) => (qs.find((y) => y.id === qid) || {}).topic).filter(Boolean))].sort();
+      const missing = unplaced ? [unplaced + ' selected question' + (unplaced === 1 ? '' : 's')] : [];
       box.innerHTML = parts.map((p, i) => `<div class="partrow">
           <div class="row" style="gap:6px;align-items:center"><b class="partno">${i + 1}.</b>
             <input type="text" data-ptitle="${i}" value="${esc(p.title)}" maxlength="120" placeholder="Part ${['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][i]}" aria-label="Title of part ${i + 1}" style="flex:1;min-width:200px">
             <button type="button" class="btn small" data-pup="${i}" title="Move up"${i ? '' : ' disabled'}>↑</button><button type="button" class="btn small" data-pdown="${i}" title="Move down"${i < parts.length - 1 ? '' : ' disabled'}>↓</button>
             <button type="button" class="btn small danger" data-pdel="${i}" title="Remove this part">✕</button></div>
           <div class="row small" style="gap:12px;margin:6px 0 4px 22px">${Object.keys(TYPE_LONG).map((t) => `<label class="check inline"><input type="checkbox" data-part-type="${t}" data-pi="${i}"${p.types.includes(t) ? ' checked' : ''}> ${TYPE_LONG[t]}${present[t] ? ' <span class="muted">(' + present[t] + ')</span>' : ''}</label>`).join('')}</div>
+          <div class="small" style="margin:0 0 4px 22px"><details${p.topics.length ? ' open' : ''}><summary style="cursor:pointer">Topics${p.topics.length ? ': <b>' + p.topics.map(esc).join(', ') + '</b>' : ' <span class="muted">(optional: only questions with these topics, e.g. a Bonus topic)</span>'}</summary>
+            <div class="row" style="gap:10px;margin-top:4px">${selTopics.length ? selTopics.map((t) => `<label class="check inline"><input type="checkbox" data-ptopic="${esc(t)}" data-pi="${i}"${p.topics.includes(t) ? ' checked' : ''}> ${esc(t)}</label>`).join('') : '<span class="muted">Select questions with topics first.</span>'}</div></details>
+            <label class="check inline"><input type="checkbox" data-pbonus="${i}"${p.bonus ? ' checked' : ''}> <b>Bonus</b>: its points are extra (added to the score, not to the total)</label>
+            <span class="muted"> · ${inPart[i].n} question${inPart[i].n === 1 ? '' : 's'}, ${Math.round(inPart[i].pts * 100) / 100} point${inPart[i].pts === 1 ? '' : 's'}${p.topics.length ? ' (by topic' + (p.types.length ? ', only the ticked types' : '') + ')' : ''}</span></div>
           <textarea data-pinstr="${i}" rows="1" maxlength="1000" placeholder="Instructions for this part (optional), e.g. Choose the best answer. 1 point each." style="margin-left:22px;width:calc(100% - 22px)">${esc(p.instructions)}</textarea></div>`).join('') +
         `<div class="row" style="gap:6px;margin-top:6px"><button type="button" class="btn small" id="partAdd">+ Add part</button>
-          ${missing.length ? `<span class="small" style="color:var(--warn)">Not in any part: ${missing.map((t) => TYPE_LONG[t]).join(', ')} (they go in the last part)</span>` : ''}</div>`;
+          <button type="button" class="btn small" id="partBonus">+ Bonus part</button>
+          ${missing.length ? `<span class="small" style="color:var(--warn)">Not in any part: ${missing.join(', ')} (they go in the last part)</span>` : ''}</div>`;
       $$('[data-ptitle]', box).forEach((i) => i.oninput = () => { parts[+i.dataset.ptitle].title = i.value; });
       $$('[data-pinstr]', box).forEach((i) => i.oninput = () => { parts[+i.dataset.pinstr].instructions = i.value; });
       $$('[data-part-type]', box).forEach((c) => c.onchange = () => {
         const t = c.dataset.partType, k = +c.dataset.pi;
-        parts.forEach((p, j) => { p.types = p.types.filter((y) => y !== t); if (j === k && c.checked) p.types.push(t); }); // a type is in one part only
+        if (parts[k].topics.length) { parts[k].types = parts[k].types.filter((y) => y !== t); if (c.checked) parts[k].types.push(t); drawParts(); return; }
+        parts.forEach((p, j) => { if (p.topics.length) return; p.types = p.types.filter((y) => y !== t); if (j === k && c.checked) p.types.push(t); }); // a type is in one part only
         drawParts();
       });
       const move = (i, d) => { const p = parts.splice(i, 1)[0]; parts.splice(i + d, 0, p); drawParts(); };
       $$('[data-pup]', box).forEach((b) => b.onclick = () => move(+b.dataset.pup, -1));
       $$('[data-pdown]', box).forEach((b) => b.onclick = () => move(+b.dataset.pdown, 1));
       $$('[data-pdel]', box).forEach((b) => b.onclick = () => { parts.splice(+b.dataset.pdel, 1); if (!parts.length) { $('#eParts').checked = false; $('#partsBox').hidden = $('#partsHint').hidden = true; } drawParts(); });
-      $('#partAdd').onclick = () => { parts.push({ title: 'Part ' + (['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][parts.length] || parts.length + 1), instructions: '', types: [] }); drawParts(); };
+      $('#partAdd').onclick = () => { parts.push({ title: 'Part ' + (['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][parts.length] || parts.length + 1), instructions: '', types: [], topics: [], bonus: false }); drawParts(); };
+      $('#partBonus').onclick = () => { parts.push({ title: 'Bonus', instructions: 'Bonus: these points are extra.', types: [], topics: [], bonus: true }); drawParts(); };
+      $$('[data-ptopic]', box).forEach((c) => c.onchange = () => {
+        const p = parts[+c.dataset.pi], t = c.dataset.ptopic;
+        p.topics = p.topics.filter((y) => y !== t); if (c.checked) p.topics.push(t);
+        drawParts();
+      });
+      $$('[data-pbonus]', box).forEach((c) => c.onchange = () => { parts[+c.dataset.pbonus].bonus = c.checked; drawParts(); });
     }
     const activeTypes = () => {
       const present = new Set(order.map((qid) => (qs.find((y) => y.id === qid) || {}).type).filter(Boolean));
@@ -855,7 +874,7 @@
     $('#ePick').addEventListener('input', drawSum);
     $('#ePtsMode').addEventListener('input', (e) => { pr.mode = e.target.value; drawPts(); drawSum(); });
     $('#eParts').addEventListener('change', (e) => {
-      if (e.target.checked && !parts.length) parts = PARTS_DEFAULT.map((p) => ({ title: p.title, instructions: '', types: [...p.types] }));
+      if (e.target.checked && !parts.length) parts = PARTS_DEFAULT.map((p) => ({ title: p.title, instructions: '', types: [...p.types], topics: [], bonus: false }));
       $('#partsBox').hidden = $('#partsHint').hidden = !e.target.checked;
       drawParts();
     });
@@ -938,7 +957,7 @@
         securityLevel: secLevel, requireSEB: $('#oSEB').checked, requireFullscreen: $('#oFs').checked,
         handsCamera: $('#oHands').checked && $('#eFace').value === 'ALWAYS', faceChecks: $('#oFaceChecks').checked, blockVirtualCamera: $('#oVirt').checked,
         audioClips: $('#oAudio').checked, audioMinutes: $('#oAudioMin').value,
-        parts: $('#eParts').checked ? parts.filter((p) => p.types.length) : [],
+        parts: $('#eParts').checked ? parts.filter((p) => p.types.length || p.topics.length) : [],
         pointsRule: { mode: pr.mode, all: pr.all, byType: pr.byType, byTopic: pr.byTopic } },
     });
     async function save() {
@@ -1012,7 +1031,7 @@
         return `<tr data-status="${esc(a.status)}" data-name="${esc(a.student_name.toLowerCase())}" data-start="${startMs}" data-end="${endMs}" data-dur="${endMs ? endMs - startMs : ''}" data-score="${a.percent === null || a.percent === undefined ? '' : a.percent}" data-find="${esc((a.student_name + ' ' + (a.student_no || '') + ' ' + (a.student_email || '')).toLowerCase())}">
         <td data-label="Student"><span class="person">${App.avatarHtml({ name: a.student_name, avatarUrl: a.avatarUrl }, 32)}<span><b>${esc(a.student_name)}</b><div class="small muted">${esc(a.student_no || a.student_email)}</div></span></span></td>
         <td data-label="Result">${STATUS_TAG[a.status] || esc(a.status)}${a.offline ? ' <span class="tag grey" title="Taken without internet from the downloaded copy">Offline</span>' : ''}${a.is_retake ? ' <span class="tag grey">Retake</span>' : ''}${a.late ? ' <span class="tag warn">Late</span>' : ''}
-          ${a.score !== null ? '<div class="score">' + a.score + ' / ' + a.max_score + ' <span class="muted">(' + a.percent + '%)</span></div>' : ''}${a.score !== null && a.part_scores ? '<div class="small muted partscores">' + a.part_scores.filter((p) => p.max > 0).map((p) => `<span title="${esc(p.title)}">${esc(partShort(p.title))}: ${p.score}/${p.max}${p.toGrade ? '*' : ''}</span>`).join(' · ') + '</div>' : ''}${a.pending_essays ? '<div class="small" style="color:var(--warn)">' + a.pending_essays + ' to grade</div>' : ''}${a.to_check ? '<div class="small" style="color:var(--warn)" title="Close spelling, a number just outside the range, or a different unit: open Answers to decide">⚠ ' + a.to_check + ' to check</div>' : ''}</td>
+          ${a.score !== null ? '<div class="score">' + a.score + ' / ' + a.max_score + ' <span class="muted">(' + a.percent + '%)</span></div>' : ''}${a.score !== null && a.part_scores ? '<div class="small muted partscores">' + a.part_scores.filter((p) => p.max > 0).map((p) => `<span title="${esc(p.title)}">${esc(partShort(p.title))}: ${p.bonus ? '+' + p.score + ' bonus' : p.score + '/' + p.max}${p.toGrade ? '*' : ''}</span>`).join(' · ') + '</div>' : ''}${a.pending_essays ? '<div class="small" style="color:var(--warn)">' + a.pending_essays + ' to grade</div>' : ''}${a.to_check ? '<div class="small" style="color:var(--warn)" title="Close spelling, a number just outside the range, or a different unit: open Answers to decide">⚠ ' + a.to_check + ' to check</div>' : ''}</td>
         <td data-label="Time" class="small"><div class="nowrap">${esc(App.fmtDate(a.started_at))}</div>${a.submitted_at ? '<div class="muted nowrap">→ ' + esc(endText) + ' · ' + mins + ' min</div>' : ''}</td>
         <td data-label="Notes" class="small">${shortReason ? '<div class="bad-text" title="' + esc(reason) + '">' + esc(shortReason) + '</div>' : ''}${a.focus_warnings ? '<div>' + a.focus_warnings + ' tab warning' + (a.focus_warnings === 1 ? '' : 's') + '</div>' : ''}${a.warnings ? '<div>' + a.warnings + ' camera warning' + (a.warnings === 1 ? '' : 's') + '</div>' : ''}${a.hand_checks ? '<div class="bad-text" title="Keys or clicks while no hands were moving on camera: someone else may have been controlling the computer. See Answers → Events.">🖐 ' + a.hand_checks + ' to check (typing, hands not moving)</div>' : ''}${a.seb_note ? '<div title="' + esc(a.seb_note) + '">🔒 ' + (a.seb_note.includes('verified (') ? 'Safe Exam Browser ✓' : 'Safe Exam Browser (not verified)') + '</div>' : ''}${a.reconnects ? '<div>' + a.reconnects + ' reconnect' + (a.reconnects === 1 ? '' : 's') + '</div>' : ''}${Number(a.offline_ms) >= 60000 ? '<div title="The internet was down; the exam page stayed open and kept checking">📶 Offline ' + Math.round(a.offline_ms / 60000) + ' min</div>' : ''}${Array.isArray(a.review) && a.review.length ? '<div style="color:var(--bad)" title="' + esc(a.review.join('\n')) + '">⚠ Check: ' + esc(a.review[0]) + (a.review.length > 1 ? ' (+' + (a.review.length - 1) + ' more)' : '') + '</div>' : ''}${a.receipt ? '<div class="muted">Receipt ' + esc(a.receipt) + '</div>' : ''}${a.page_errors ? '<div style="color:var(--warn)" title="The exam page had an unexpected problem; see Answers → Events (PAGE_ERROR)">⚠ Page problem (' + a.page_errors + ')</div>' : ''}${a.sent_late ? '<div style="color:var(--warn)" title="Finished while offline; the answers were sent when the internet came back. See Answers → Events.">⏳ Sent after the internet came back</div>' : ''}<div class="muted">${esc(a.device || '')}</div></td>
         <td class="actions"><button type="button" class="btn small" data-answers="${a.id}">Answers</button>${a.pictures || a.clips
@@ -1180,23 +1199,24 @@
   // Parts in Results and the answers window: "Part II" from "Part II – Fill in the blank"
   const ROMAN_P = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
   function partShort(title) { const m = /^\s*((?:part|section|test|set)\s+[A-Za-z0-9]{1,5})\b/i.exec(title || ''); return m ? m[1] : title; }
-  const partOfType = (parts, type) => { const i = parts.findIndex((p) => p.types.includes(type)); return i === -1 ? parts.length - 1 : i; };
+  const partOfType = (parts, type) => { const i = parts.findIndex((p) => !(p.topics || []).length && p.types.includes(type)); return i === -1 ? parts.length - 1 : i; };
+  const partOfResp = (parts, x) => (x.part !== null && x.part !== undefined && x.part < parts.length ? x.part : partOfType(parts, x.type));
   /** The part heading before answer i (when a new part starts there), with that part's score. */
   function respPart(r, i) {
     const parts = r.parts || [];
     if (!parts.length) return '';
-    const k = partOfType(parts, r.responses[i].type);
-    if (i > 0 && partOfType(parts, r.responses[i - 1].type) === k) return '';
-    const mine = r.responses.filter((x) => partOfType(parts, x.type) === k);
+    const k = partOfResp(parts, r.responses[i]);
+    if (i > 0 && partOfResp(parts, r.responses[i - 1]) === k) return '';
+    const mine = r.responses.filter((x) => partOfResp(parts, x) === k);
     const got = Math.round(mine.reduce((s, x) => s + (Number(x.points_earned) || 0), 0) * 100) / 100, max = Math.round(mine.reduce((s, x) => s + Number(x.max_points), 0) * 100) / 100;
-    return `<h3 class="resp-part">${esc(parts[k].title)} <span class="muted small">${got} / ${max}${mine.some((x) => x.points_earned === null) ? ' (essays to grade)' : ''}</span></h3>`;
+    return `<h3 class="resp-part">${esc(parts[k].title)} <span class="muted small">${parts[k].bonus ? '+' + got + ' bonus (of ' + max + ')' : got + ' / ' + max}${mine.some((x) => x.points_earned === null) ? ' (essays to grade)' : ''}</span></h3>`;
   }
   /** Numbering restarts in each part. */
   function respNo(r, i) {
     const parts = r.parts || [];
     if (!parts.length) return i + 1;
-    const k = partOfType(parts, r.responses[i].type);
-    let n = 0; for (let j = i; j >= 0 && partOfType(parts, r.responses[j].type) === k; j--) n++;
+    const k = partOfResp(parts, r.responses[i]);
+    let n = 0; for (let j = i; j >= 0 && partOfResp(parts, r.responses[j]) === k; j--) n++;
     return n;
   }
 

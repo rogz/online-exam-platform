@@ -58,34 +58,51 @@ const DEFAULT_OPTIONS = {
   blockVirtualCamera: false, // refuse camera software (OBS, ManyCam …) that can play a recorded video
   audioClips: false,       // record short microphone clips (20 s) at random moments and when there is talking or noise
   audioMinutes: 2,         // total length of the clips per student (1 to 5 minutes)
-  parts: [],               // optional parts by question type: [{ title, instructions, types: ['MC', 'TF'] }, …]; numbering restarts in each part
+  parts: [],               // optional parts: [{ title, instructions, types: ['MC', 'TF'], topics: ['bonus'], bonus }, …]; numbering restarts in each part
 };
 
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
-/** Parts of an exam: each question type in one part at most; parts without a type are dropped. */
+/**
+ * Parts of an exam. A part takes questions by type (each type in one such part only), or by topic (e.g. a "Bonus" part
+ * takes the questions whose topic is Bonus; its ticked types, if any, narrow it down). Parts with neither are dropped.
+ * bonus: the part's points are extra (added to the score, not to the total).
+ */
 function normParts(raw) {
   if (!Array.isArray(raw)) return [];
   const used = new Set();
-  return raw.slice(0, 10).map((p) => ({
-    title: String((p && p.title) || '').replace(/\s+/g, ' ').trim().slice(0, 120),
-    instructions: String((p && p.instructions) || '').trim().slice(0, 1000),
-    types: (Array.isArray(p && p.types) ? p.types : []).map((t) => String(t).toUpperCase())
-      .filter((t) => ['MC', 'TF', 'FIB', 'ESSAY'].includes(t) && !used.has(t) && used.add(t)),
-  })).filter((p) => p.types.length).map((p, i) => Object.assign(p, { title: p.title || 'Part ' + ROMAN[i] }));
+  return raw.slice(0, 10).map((p) => {
+    const topics = [...new Set((Array.isArray(p && p.topics) ? p.topics : []).map((t) => String(t).replace(/\s+/g, ' ').trim().slice(0, 120)).filter(Boolean))].slice(0, 50);
+    const types = (Array.isArray(p && p.types) ? p.types : []).map((t) => String(t).toUpperCase())
+      .filter((t) => ['MC', 'TF', 'FIB', 'ESSAY'].includes(t) && (topics.length || (!used.has(t) && used.add(t))));
+    return { title: String((p && p.title) || '').replace(/\s+/g, ' ').trim().slice(0, 120), instructions: String((p && p.instructions) || '').trim().slice(0, 1000),
+      types: [...new Set(types)], topics, bonus: !!(p && p.bonus) };
+  }).filter((p) => p.types.length || p.topics.length).map((p, i) => Object.assign(p, { title: p.title || 'Part ' + ROMAN[i] }));
 }
-/** The part a question type belongs to (a type in no part goes in the last part); -1 when the exam has no parts. */
-function partIndex(exam, type) {
+/**
+ * The part of a question (q: a question, or just its type): a part chosen by its topic first, then by its type;
+ * otherwise the last part. -1 when the exam has no parts.
+ */
+function partIndex(exam, q) {
   const parts = (exam.options && exam.options.parts) || [];
   if (!parts.length) return -1;
-  const i = parts.findIndex((p) => p.types.includes(type));
+  const type = typeof q === 'string' ? q : q.type, topic = typeof q === 'string' ? '' : normTopic(q.topic);
+  let i = topic ? parts.findIndex((p) => p.topics.length && p.topics.some((t) => normTopic(t) === topic) && (!p.types.length || p.types.includes(type))) : -1;
+  if (i === -1) i = parts.findIndex((p) => !p.topics.length && p.types.includes(type));
   return i === -1 ? parts.length - 1 : i;
 }
+/** Bonus question: in a bonus part (its points are extra, not in the total). */
+function isBonus(exam, q) {
+  const i = partIndex(exam, q);
+  return i >= 0 && !!exam.options.parts[i].bonus;
+}
+/** The total points of these questions, without bonus questions. */
+const totalOf = (exam, qs) => qs.reduce((s, q) => s + (isBonus(exam, q) ? 0 : q.points), 0);
 /** Questions in part order (Part I first …), keeping their order inside each part. */
 function byParts(exam, qs, shuffleSeed) {
   const parts = (exam.options && exam.options.parts) || [];
   if (!parts.length) return shuffleSeed ? seededShuffle(qs, shuffleSeed) : qs;
   const groups = parts.map(() => []);
-  qs.forEach((q) => groups[partIndex(exam, q.type)].push(q));
+  qs.forEach((q) => groups[partIndex(exam, q)].push(q));
   return [].concat(...groups.map((g, i) => (shuffleSeed ? seededShuffle(g, shuffleSeed + ':part' + i) : g)));
 }
 
@@ -503,7 +520,7 @@ function setSummary(exam, pool) {
       const inTopic = pool.filter((q) => topicMatches(tc, q.topic) && (!tc.type || q.type === tc.type));
       return { topic: tc.topic, type: tc.type || null, count: Math.min(tc.count, inTopic.length), available: inTopic.length };
     });
-    return { count: sample.length, poolSize: pool.length, totalPoints: fixed ? sum(sample.map((q) => q.points)) : null,
+    return { count: sample.length, poolSize: pool.length, totalPoints: fixed ? totalOf(exam, sample) : null,
       typeCounts: typesFixed ? typeCounts : null, topicBreakdown: breakdown.length ? breakdown : null };
   }
   if (exam.pickCount > 0 && exam.pickCount < pool.length) {
@@ -511,14 +528,14 @@ function setSummary(exam, pool) {
   }
   const typeCounts = {};
   pool.forEach((q) => { typeCounts[q.type] = (typeCounts[q.type] || 0) + 1; });
-  return { count: pool.length, poolSize: null, totalPoints: sum(pool.map((q) => q.points)), typeCounts, topicBreakdown: null };
+  return { count: pool.length, poolSize: null, totalPoints: totalOf(exam, pool), typeCounts, topicBreakdown: null };
 }
 
 /** Question as sent to a student: no answers. */
 function publicQuestion(q, exam, attemptId) {
   const out = { id: q.id, type: q.type, text: q.text, points: q.points };
-  const part = partIndex(exam, q.type);
-  if (part >= 0) out.part = part;
+  const part = partIndex(exam, q);
+  if (part >= 0) { out.part = part; if (exam.options.parts[part].bonus) out.bonus = true; }
   if (q.type === 'MC') {
     let choices = q.choices.map((t, i) => ({ key: String(i), text: t }));
     if (exam.shuffleChoices) choices = seededShuffle(choices, attemptId + ':' + q.id);
@@ -576,6 +593,6 @@ module.exports = {
   STATUS, VIOLATION_LABELS, WARNABLE_EVENTS, PING_SLACK_MS, MAX_IMAGE_BYTES, DEFAULT_OPTIONS,
   examOptions, examConfig, questionFromRow, windowStatus,
   normText, parseTF, mcCorrectIndex, normType, validateQuestion, gradeQuestion,
-  seededShuffle, attemptQuestions, partIndex, byParts, normParts, setSummary, rankOf, blankCount, blankKeys, gradeFib, numericSpec, parseNumber, closeSpelling, applyPoints, pointsRule, publicQuestion, normTopic, topicBase, topicMatches,
+  seededShuffle, attemptQuestions, partIndex, byParts, normParts, isBonus, totalOf, setSummary, rankOf, blankCount, blankKeys, gradeFib, numericSpec, parseNumber, closeSpelling, applyPoints, pointsRule, publicQuestion, normTopic, topicBase, topicMatches,
   driveFileId, externalImageUrl, deviceOf, deviceAllowed,
 };

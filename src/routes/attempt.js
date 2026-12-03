@@ -122,11 +122,12 @@ async function gradeAttempt(q, a, exam, rawAnswers, o) {
   for (let i = 0; i < questions.length; i++) {
     const qq = questions[i];
     const g = core.gradeQuestion(qq, answers[qq.id]);
-    max += qq.points;
+    const part = core.partIndex(exam, qq), bonus = core.isBonus(exam, qq);
+    if (!bonus) max += qq.points; // bonus points add to the score, not to the total
     if (g.pending) pending++; else score += g.points;
-    await q(`INSERT INTO responses (attempt_id, question_id, position, type, question_text, student_answer, correct_answer, is_correct, points_earned, max_points, note)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (attempt_id, question_id) DO NOTHING`,
-      [a.id, qq.id, i, qq.type, qq.text, g.studentText, g.correctText, g.pending ? null : g.correct, g.pending ? null : g.points, qq.points, g.note || '']);
+    await q(`INSERT INTO responses (attempt_id, question_id, position, type, question_text, student_answer, correct_answer, is_correct, points_earned, max_points, note, part, bonus)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT (attempt_id, question_id) DO NOTHING`,
+      [a.id, qq.id, i, qq.type, qq.text, g.studentText, g.correctText, g.pending ? null : g.correct, g.pending ? null : g.points, qq.points, g.note || '', part >= 0 ? part : null, bonus]);
   }
   const percent = max ? Math.round(score / max * 10000) / 100 : 0;
   await q(`UPDATE attempts SET status = $1, submitted_at = $2, score = $3, max_score = $4, percent = $5, pending_essays = $6, late = $7,
@@ -323,7 +324,7 @@ const actions = {
         let deadline = exam.limitMin > 0 ? new Date(now.getTime() + exam.limitMin * 60000) : null;
         if (!isRetake && exam.end && (!deadline || exam.end < deadline)) deadline = exam.end;
         const id = crypto.randomUUID();
-        const maxScore = core.attemptQuestions(exam, pool, id).reduce((s2, qq) => s2 + qq.points, 0);
+        const maxScore = core.totalOf(exam, core.attemptQuestions(exam, pool, id));
         attempt = (await q(`INSERT INTO attempts (id, exam_id, student_id, status, started_at, deadline, max_score, is_retake, user_agent, device, last_seen)
                             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$5) RETURNING *`,
           [id, exam.id, req.user.id, STATUS.IN_PROGRESS, now, deadline, maxScore, isRetake, str(env.userAgent, 300), device])).rows[0];
@@ -399,7 +400,7 @@ const actions = {
     if (total > 25 * 1024 * 1024) throw fail(413, 'TOO_LARGE', 'The pictures in this exam are too large to download (over 25 MB). Please tell your teacher.');
     const meta = {
       id: exam.id, title: exam.title, instructions: exam.instructions, className: x.class_name + (x.class_section ? ' — ' + x.class_section : ''),
-      questionCount: questions.length, totalPoints: questions.reduce((t, qq) => t + qq.points, 0), timeLimitMinutes: exam.limitMin,
+      questionCount: questions.length, totalPoints: questions.reduce((t, qq) => t + (qq.bonus ? 0 : qq.points), 0), timeLimitMinutes: exam.limitMin,
       startMs: exam.start ? exam.start.getTime() : null, endMs: exam.end ? exam.end.getTime() : null,
       startText: fmtDate(exam.start, s.timeZone), endText: fmtDate(exam.end, s.timeZone), timeZone: s.timeZone,
       displayMode: exam.displayMode, allowBack: exam.allowBack, questionSeconds: exam.questionSeconds,

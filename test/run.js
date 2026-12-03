@@ -1201,6 +1201,38 @@ fs.mkdirSync(SHOTS, { recursive: true });
   ok((await teacher.$$('.resp-part')).length === 3, 'the answers window groups the answers by part');
   await teacher.click('.dialog .btn:has-text("Close")');
 
+  // a Bonus part chosen by topic: a blank with topic "Bonus" goes there, not to Part II; its points are extra (not in the total)
+  const bx = await teacher.evaluate(async () => {
+    const post = async (u, b) => (await fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify(b) })).json();
+    const cls = (await (await fetch('/api/teacher/classes')).json()).classes[0];
+    const bq = (await post('/api/teacher/questions', { code: 'BONUS-1', type: 'FIB', text: '2 + 2 = ____', answer: '4', points: 2, topic: 'Bonus' })).question;
+    const qs = (await (await fetch('/api/teacher/questions')).json()).questions.filter((x) => !x.problems.length && x.id !== bq.id);
+    const fib = qs.find((x) => x.type === 'FIB'), tf = qs.find((x) => x.type === 'TF');
+    const x = (await post('/api/teacher/exams', { classId: cls.id, title: 'Bonus quiz', questionIds: [bq.id, fib.id, tf.id], shuffleQuestions: false,
+      options: { securityLevel: 'CUSTOM', focusWarnings: 3, parts: [{ title: 'Part I – True/false', types: ['TF'] }, { title: 'Part II – Fill in the blank', types: ['FIB'] },
+        { title: 'Bonus', topics: ['Bonus'], bonus: true }] },
+      timeLimitMinutes: 20, startAt: new Date(Date.now() - 60000).toISOString(), endAt: new Date(Date.now() + 3600000).toISOString() })).exam;
+    await post('/api/teacher/exams/' + x.id, { publish: true });
+    return { id: x.id, tfPts: tf.points, fibPts: fib.points };
+  });
+  await teacher.goto(BASE + '/teacher#exam/' + bx.id); await teacher.waitForSelector('#partsBox .partrow');
+  ok((await teacher.textContent('#partsBox .partrow:nth-child(3)')).includes('Topics: Bonus') && await teacher.isChecked('[data-pbonus="2"]')
+    && (await teacher.textContent('#partsBox .partrow:nth-child(3)')).includes('1 question, 2 points'), 'the exam editor shows the Bonus part: by topic, bonus, 1 question');
+  await student.goto(BASE + '/exam?id=' + bx.id); await student.waitForSelector('#screen-rules:not([hidden])');
+  ok((await student.textContent('#factPoints')).trim() === String(bx.tfPts + bx.fibPts), 'the total points shown to students leave out the bonus');
+  await student.check('#agree'); await student.waitForFunction(() => !document.querySelector('#startBtn').disabled); await student.click('#startBtn');
+  await student.waitForSelector('#screen-exam:not([hidden])');
+  const bheads = await student.$$eval('.part-head', (h) => h.map((x) => x.textContent));
+  ok(bheads.length === 3 && bheads[2].startsWith('Bonus') && bheads[2].includes('bonus points') && (await student.textContent('.question:last-child .q-text')).includes('2 + 2'),
+    'the blank with topic "Bonus" is in the Bonus part, not in Part II, marked as extra points');
+  await student.fill('.question:last-child input.blank', '4');
+  await student.click('#submitBtn'); await student.click('#confirmYes'); await student.waitForSelector('#screen-result:not([hidden])');
+  const ba = await dbOne('SELECT a.score, a.max_score, a.percent FROM attempts a WHERE a.exam_id = $1', [bx.id]);
+  ok(Number(ba.max_score) === bx.tfPts + bx.fibPts && Number(ba.score) === 2 && Math.abs(Number(ba.percent) - Math.round(200 / (bx.tfPts + bx.fibPts) * 100) / 100) < 0.01,
+    'bonus points add to the score, not to the total (' + ba.score + ' / ' + ba.max_score + ')');
+  const bps = await teacher.evaluate(async (id) => (await (await fetch('/api/teacher/exams/' + id + '/results')).json()).attempts[0].part_scores, bx.id);
+  ok(bps[2].bonus && bps[2].score === 2 && bps[1].max === bx.fibPts, 'Results show the bonus part as "+2 bonus"');
+
   // ── Passwords: admin reset (forgiving temporary code), forced new password, forgot-password email ──
   const pwUser = await newUser();
   // the page may move to the sign-in page by itself at the same moment (after signing out): that is fine

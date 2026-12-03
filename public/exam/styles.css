@@ -321,4 +321,6 @@ textarea.essay { min-height: 160px; resize: vertical; }
 .part-head h2 { margin: 0 0 2px; font-size: 1.15rem; color: var(--primary); }
 .part-meta { font-size: .9rem; color: var(--muted); }
 .part-instr { margin: 8px 0 0; }
+.part-head.bonus { border-bottom-color: var(--ok); }
+.part-head.bonus h2 { color: var(--ok); }
 .palette .pal-part { flex-basis: 100%; font-size: .8rem; font-weight: 700; color: var(--muted); margin-top: 4px; }

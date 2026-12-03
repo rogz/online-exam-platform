@@ -186,6 +186,9 @@ CREATE TABLE IF NOT EXISTS responses (
 -- teacher-only note from automatic grading (close spelling, different unit); cleared from "to check" once the teacher saves points
 ALTER TABLE responses ADD COLUMN IF NOT EXISTS note text NOT NULL DEFAULT '';
 ALTER TABLE responses ADD COLUMN IF NOT EXISTS note_checked boolean NOT NULL DEFAULT false;
+-- exams in parts: the part (0 = Part I …) at grading time, and bonus questions (points added to the score, not to the total)
+ALTER TABLE responses ADD COLUMN IF NOT EXISTS part integer;
+ALTER TABLE responses ADD COLUMN IF NOT EXISTS bonus boolean NOT NULL DEFAULT false;
 
 CREATE TABLE IF NOT EXISTS locked_answers (
   attempt_id  uuid NOT NULL REFERENCES attempts(id) ON DELETE CASCADE,

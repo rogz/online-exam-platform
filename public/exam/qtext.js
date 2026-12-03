@@ -263,7 +263,7 @@
       if (!g) {
         const title = (parts[p] && parts[p].title) || 'Part ' + ROMAN[list.length];
         const m = /^\s*((?:part|section|test|set)\s+[A-Za-z0-9]{1,5})\b/i.exec(title);
-        g = { idx: p, title, short: m ? m[1] : 'Part ' + (ROMAN[list.length] || list.length + 1), instructions: (parts[p] && parts[p].instructions) || '', count: 0, points: 0, first: i };
+        g = { idx: p, title, short: m ? m[1] : 'Part ' + (ROMAN[list.length] || list.length + 1), instructions: (parts[p] && parts[p].instructions) || '', bonus: !!(parts[p] && parts[p].bonus), count: 0, points: 0, first: i };
         list.push(g);
       }
       g.count++; g.points = Math.round((g.points + (Number(q.points) || 0)) * 100) / 100;
@@ -277,7 +277,9 @@
     const box = document.createElement('div'); box.className = 'part-head';
     const h = document.createElement('h2'); setText(h, g.title);
     const meta = document.createElement('div'); meta.className = 'part-meta';
-    meta.textContent = g.count + (g.count === 1 ? ' question' : ' questions') + ' · ' + g.points + (g.points === 1 ? ' point' : ' points');
+    meta.textContent = g.count + (g.count === 1 ? ' question' : ' questions') + ' · ' + g.points + (g.bonus ? ' bonus' : '') + (g.points === 1 ? ' point' : ' points') +
+      (g.bonus ? ' (extra: added to your score, not to the total)' : '');
+    if (g.bonus) box.classList.add('bonus');
     box.append(h, meta);
     if (g.instructions) { const p = document.createElement('p'); p.className = 'part-instr'; setText(p, g.instructions); box.appendChild(p); }
     return box;

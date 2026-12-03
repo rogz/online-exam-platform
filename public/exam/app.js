@@ -1074,7 +1074,7 @@
       num.textContent = 'Question ' + (P ? P.at[qi].n : qi + 1);
       const meta = document.createElement('span'); meta.className = 'q-meta';
       meta.textContent = ({ MC: 'Multiple choice', TF: 'True or false', FIB: 'Fill in the blank', ESSAY: 'Essay' }[q.type]) +
-        ' · ' + q.points + (q.points === 1 ? ' point' : ' points');
+        ' · ' + q.points + (q.bonus ? ' bonus' : '') + (q.points === 1 ? ' point' : ' points');
       head.append(num, meta);
       li.appendChild(head);
 

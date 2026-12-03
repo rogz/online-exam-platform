@@ -890,11 +890,11 @@ router.post('/exams/:id/attempts/:aid', async (req, res) => {
     await db.query(`UPDATE responses SET note_checked = true WHERE attempt_id = $1 AND note <> ''`, [a.id]);
     await db.query(`UPDATE attempts SET
         score = (SELECT COALESCE(sum(points_earned), 0) FROM responses WHERE attempt_id = $1),
-        max_score = (SELECT COALESCE(sum(max_points), 0) FROM responses WHERE attempt_id = $1),
+        max_score = (SELECT COALESCE(sum(max_points), 0) FROM responses WHERE attempt_id = $1 AND NOT bonus),
         pending_essays = (SELECT count(*) FROM responses WHERE attempt_id = $1 AND points_earned IS NULL),
-        percent = CASE WHEN (SELECT sum(max_points) FROM responses WHERE attempt_id = $1) > 0
+        percent = CASE WHEN (SELECT sum(max_points) FROM responses WHERE attempt_id = $1 AND NOT bonus) > 0
                        THEN round(((SELECT COALESCE(sum(points_earned), 0) FROM responses WHERE attempt_id = $1)
-                             / (SELECT sum(max_points) FROM responses WHERE attempt_id = $1) * 100)::numeric, 2)::float8 ELSE 0 END
+                             / (SELECT sum(max_points) FROM responses WHERE attempt_id = $1 AND NOT bonus) * 100)::numeric, 2)::float8 ELSE 0 END
       WHERE id = $1`, [a.id]);
   }
   res.json({ ok: true, attempt: await db.one('SELECT * FROM attempts WHERE id = $1', [a.id]) });
@@ -902,14 +902,15 @@ router.post('/exams/:id/attempts/:aid', async (req, res) => {
 
 /** Score per part for each attempt of the exam: Map attemptId → [{ title, score, max, toGrade }]. */
 async function partScores(x, xo) {
-  const rows = await db.many(`SELECT r.attempt_id, r.type, COALESCE(sum(r.points_earned), 0) AS score, sum(r.max_points) AS max,
+  const rows = await db.many(`SELECT r.attempt_id, r.type, r.part, COALESCE(sum(r.points_earned), 0) AS score, sum(r.max_points) AS max,
       count(*) FILTER (WHERE r.points_earned IS NULL)::int AS to_grade
-      FROM responses r JOIN attempts a ON a.id = r.attempt_id WHERE a.exam_id = $1 GROUP BY r.attempt_id, r.type`, [x.id]);
+      FROM responses r JOIN attempts a ON a.id = r.attempt_id WHERE a.exam_id = $1 GROUP BY r.attempt_id, r.type, r.part`, [x.id]);
   const out = new Map();
   const ex = { options: xo };
   rows.forEach((r) => {
-    if (!out.has(r.attempt_id)) out.set(r.attempt_id, xo.parts.map((p) => ({ title: p.title, score: 0, max: 0, toGrade: 0 })));
-    const p = out.get(r.attempt_id)[core.partIndex(ex, r.type)];
+    if (!out.has(r.attempt_id)) out.set(r.attempt_id, xo.parts.map((p) => ({ title: p.title, score: 0, max: 0, toGrade: 0, bonus: p.bonus })));
+    const ps = out.get(r.attempt_id);
+    const p = ps[r.part !== null && r.part !== undefined && r.part < ps.length ? r.part : core.partIndex(ex, r.type)];
     p.score = Math.round((p.score + Number(r.score)) * 100) / 100; p.max = Math.round((p.max + Number(r.max)) * 100) / 100; p.toGrade += r.to_grade;
   });
   return out;

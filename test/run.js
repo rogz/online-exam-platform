@@ -963,6 +963,25 @@ fs.mkdirSync(SHOTS, { recursive: true });
   const away = await dbOne('SELECT status FROM attempts WHERE exam_id = $1', [awayExam]);
   ok(away.status === 'VOIDED', 'staying away from the exam for more than 1 minute voids it, even with warnings left');
 
+  // "Only record it": switching tabs is allowed, recorded for the teacher, no warning, never voids
+  const recExam = await mkExam('Open notes quiz', { focusRecordOnly: true, focusWarnings: 0 });
+  await student.goto(BASE + '/exam?id=' + recExam);
+  await student.waitForSelector('#screen-rules:not([hidden])');
+  ok((await student.textContent('#ruleFocus')).includes('You may switch tabs') && !(await student.textContent('#agreeText')).includes('switching tabs'), 'the rules screen says switching tabs is allowed but seen by the teacher');
+  await student.check('#agree'); await student.click('#startBtn');
+  await student.waitForSelector('#screen-exam:not([hidden])');
+  for (let i = 0; i < 3; i++) {
+    await student.evaluate(() => window.dispatchEvent(new Event('blur'))); await student.waitForTimeout(1300);
+    await student.evaluate(() => window.dispatchEvent(new Event('focus'))); await student.waitForTimeout(1000);
+  }
+  await student.evaluate(() => { const real = Date.now; document.hasFocus = () => false; window.dispatchEvent(new Event('blur')); setTimeout(() => { Date.now = () => real() + 61000; }, 1500); });
+  await student.waitForTimeout(3500);
+  const rec = await dbOne(`SELECT a.status, a.focus_warnings, (SELECT count(*) FROM violations v WHERE v.attempt_id = a.id AND v.detail LIKE 'Recorded%')::int AS n FROM attempts a WHERE a.exam_id = $1`, [recExam]);
+  ok(rec.status === 'IN_PROGRESS' && rec.n === 4 && !rec.focus_warnings && await student.isHidden('#focusWarnModal') && await student.isHidden('#voidModal'),
+    'with "only record it", leaving 4 times (once for over a minute) gives no warning and no void; each time is recorded (' + rec.n + ')');
+  const recRes = await teacher.evaluate(async (id) => (await (await fetch('/api/teacher/exams/' + id + '/results')).json()).attempts[0].left_count, recExam);
+  ok(recRes === 4, 'Results show "Left the exam page 4×"');
+
   // ── Unstable internet: the exam keeps going offline, answers are sent when the internet is back ──
   const netExam = await mkExam('Unstable internet quiz', {});
   await student.goto(BASE + '/exam?id=' + netExam);

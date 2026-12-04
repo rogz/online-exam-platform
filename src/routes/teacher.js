@@ -706,6 +706,7 @@ router.get('/exams/:id/results', async (req, res) => {
             (SELECT detail FROM violations v WHERE v.attempt_id = a.id AND v.event = 'SEB' LIMIT 1) AS seb_note,
             (SELECT count(*) FROM responses r WHERE r.attempt_id = a.id AND r.note <> '' AND NOT r.note_checked)::int AS to_check,
             (SELECT count(*) FROM attempt_snapshots s WHERE s.attempt_id = a.id AND s.kind <> 'audio')::int AS pictures,
+            (SELECT count(*) FROM violations v WHERE v.attempt_id = a.id AND v.event IN ('TAB_SWITCH', 'LEFT_WINDOW', 'FULLSCREEN_EXIT') AND v.detail LIKE 'Recorded%')::int AS left_count,
             (SELECT count(*) FROM attempt_snapshots s WHERE s.attempt_id = a.id AND s.kind = 'audio')::int AS clips,
             (SELECT updated_at FROM avatars av WHERE av.user_id = u.id) AS avatar_updated
        FROM attempts a JOIN users u ON u.id = a.student_id WHERE a.exam_id = $1 ORDER BY u.name, a.started_at`, [x.id]);

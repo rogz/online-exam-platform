@@ -571,7 +571,10 @@
     $('ruleFullscreen').hidden = !needFullscreen();
     renderSeb();
     const fw = focusAllowed();
-    if (fw > 0) {
+    if (state.rules.focusRecordOnly) {
+      $('ruleFocus').innerHTML = '<b>You may switch tabs or apps in this exam.</b> It does not void your exam, but your teacher sees each time you leave the exam page.';
+      $('agreeText').textContent = 'I have read the rules. I understand that my teacher sees when I leave the exam page, and that using a second monitor will void my exam.';
+    } else if (fw > 0) {
       $('ruleFocus').innerHTML = '<b>Stay on the exam page.</b> Opening another tab, minimizing the browser, Alt+Tab / Cmd+Tab or clicking another app counts as leaving. ' +
         'You get <b>' + (fw === 1 ? 'one warning' : fw + ' warnings') + '</b>; the next time, <b>your exam is voided</b>. Staying away for more than 1 minute voids it at once.';
       $('agreeText').textContent = 'I have read the rules. I understand that leaving the exam page (after my warnings) or using a second monitor will void my exam.';
@@ -588,7 +591,7 @@
         (state.rules.randomSnapshots ? ' <b>Your camera will also take about ' + (Number(state.rules.snapshotsPerHour) || 6) + ' small pictures per hour at random times.</b> Only your teacher can see them, and they are deleted when the exam is archived (at the latest 30 days after it closes).' : '') +
         (state.rules.cameraSnapshots || state.rules.randomSnapshots ? ' No video is recorded.' : '');
       const n = camAllowed();
-      $('agreeText').textContent = 'I have read the rules. I understand that ' + (focusAllowed() ? 'leaving the exam page (after my warnings) ' : 'switching tabs or windows ') + 'or using a second monitor will void my exam, ' +
+      $('agreeText').textContent = 'I have read the rules. I understand that ' + (state.rules.focusRecordOnly ? '' : focusAllowed() ? 'leaving the exam page (after my warnings) or ' : 'switching tabs or windows or ') + 'using a second monitor will void my exam, ' +
         'and that my camera is monitored: ' + (n === 0 ? 'any camera problem will void my exam.' : 'I get ' + (n === 1 ? 'one warning' : n + ' warnings') + ', and the next camera problem will void my exam.');
       if (state.cam.hands) {
         $('ruleCamera').innerHTML = '📷 <b>Your camera watches your hands and desk during the whole exam.</b> Before you start, the camera checks your face; then tilt your screen back (or point your camera down) so it shows your hands on the keyboard. ' +
@@ -762,7 +765,7 @@
     const o = state.offline, st = o.st;
     if (action === 'ping') return { ok: true, status: st.status };
     if (action === 'violation') {
-      offEvent(p.event, (p.final ? 'VOIDED: ' : 'WARNING: ') + (p.detail || ''));
+      offEvent(p.event, (p.final ? 'VOIDED: ' : p.recorded ? 'Recorded (allowed in this exam): ' : 'WARNING: ') + (p.detail || ''));
       if (p.final && st.status === 'IN_PROGRESS') { st.status = 'VOIDED'; st.voided = { event: p.event, detail: p.detail || '' }; st.finishedAt = nowEst(); offSave(); }
       return { ok: true, status: st.status === 'VOIDED' ? 'IN_PROGRESS' : st.status, warned: true }; // the page already shows the void itself
     }
@@ -1843,6 +1846,13 @@
   function leftExam(event, detail) {
     if (!state.active || state.voided || state.unloading) return;
     if (state.awaySince) return; // already counted this time away
+    if (state.rules.focusRecordOnly) {
+      // allowed in this exam: recorded for the teacher once per time away; no warning, never voids
+      state.awaySince = Date.now();
+      const rec = { attemptId: state.attemptId, event, detail, recorded: true };
+      api('violation', rec, 3).catch((e) => { if (e.code !== 'VOIDED' && !beacon('violation', rec)) sendReliably('violation', rec); });
+      return;
+    }
     if ((state.focusWarnings || 0) >= focusAllowed()) { voidExam(event, detail); return; }
     state.focusWarnings = (state.focusWarnings || 0) + 1;
     state.awaySince = Date.now();
@@ -1880,7 +1890,7 @@
     if (state.active) {
       checkMonitorDuringExam();
       if (!state.active) return;
-      if (state.awaySince && Date.now() - state.awaySince > AWAY_LIMIT_MS) { voidExam('LEFT_WINDOW', 'Away from the exam for more than ' + AWAY_LIMIT_MS / 1000 + ' s.'); return; }
+      if (state.awaySince && !state.rules.focusRecordOnly && Date.now() - state.awaySince > AWAY_LIMIT_MS) { voidExam('LEFT_WINDOW', 'Away from the exam for more than ' + AWAY_LIMIT_MS / 1000 + ' s.'); return; }
       if (document.visibilityState === 'hidden') { onHidden(); return; }
       if (!document.hasFocus() && !state.unloading) {
         if (unfocusedSince === null) unfocusedSince = Date.now();

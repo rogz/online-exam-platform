@@ -177,6 +177,9 @@ students. Time zone Asia/Manila. Students often use phones for everything except
 ### Exam integrity (exam screen, `public/exam/`)
 - **Leaving the exam** (tab switch, minimize, Alt+Tab, clicking another app): voids at once, or after
   **Tab/window warnings** (per exam, default 0). One warning per time away; staying away > 1 minute voids.
+  Or **only record it** (`focusRecordOnly`, a tick box under the security settings; owner's request for practice and
+  open-notes exams): leaving is logged once per time away ("Recorded (allowed in this exam)"), no warning, never voids
+  (the server checks it too); the rules screen says so; Results show "Left the exam page n×" (`left_count`).
 - **Second monitor** (`screen.isExtended`): blocked before start, voids during the exam.
 - **Reload / closed page**: reconnect window (default 60 s, max 3 times); the timer keeps running.
 - **Unstable internet** (per exam, on by default: "If the internet drops: keep going"): the open exam page keeps

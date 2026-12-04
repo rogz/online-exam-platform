@@ -35,6 +35,7 @@ const DEFAULT_OPTIONS = {
   faceGraceSeconds: 3,
   cameraWarnings: 1,
   focusWarnings: 0,
+  focusRecordOnly: false,  // switching tabs/windows is only recorded for the teacher: no warning, never voids (practice, open notes)
   pointsRule: { mode: 'OFF', all: 1, byType: {}, byTopic: {} }, // optional: override the bank's points for this exam
   typePicks: [],           // random picks per question type, e.g. [{ type: 'MC', count: 10 }, { type: 'TF', count: 5 }]        // tab/window switches allowed (each shows a warning) before the next one voids the exam       // camera problems allowed (each shows a warning) before the next one voids the exam
   phoneDetection: true,
@@ -121,6 +122,7 @@ function examOptions(raw) {
     faceGraceSeconds: num(o.faceGraceSeconds, 3, 1),
     cameraWarnings: Math.min(10, Math.round(num(o.cameraWarnings, 1, 0))),
     focusWarnings: Math.min(10, Math.round(num(o.focusWarnings, 0, 0))),
+    focusRecordOnly: o.focusRecordOnly === true,
     typePicks: (Array.isArray(o.typePicks) ? o.typePicks : [])
       .map((t) => ({ type: String((t && t.type) || '').toUpperCase(), count: Math.round(Number(t && t.count) || 0) }))
       .filter((t, i, a) => ['MC', 'TF', 'FIB', 'ESSAY'].includes(t.type) && t.count > 0 && a.findIndex((u) => u.type === t.type) === i),

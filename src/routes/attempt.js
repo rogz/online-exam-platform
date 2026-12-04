@@ -498,6 +498,11 @@ const actions = {
           return { status: a.status, ignored: true };
         }
       }
+      // Leaving the exam (tab switch, another window): only recorded, if the exam says so (never voids)
+      if (FOCUS_EVENTS.includes(event) && (await examOfAttempt(t.query, a)).options.focusRecordOnly) {
+        await logEvent(t.query, a.id, event, 'Recorded (allowed in this exam): ' + detail);
+        return { status: a.status, recorded: true };
+      }
       // Leaving the exam (tab switch, another window): warnings first, if the exam allows them.
       if (FOCUS_EVENTS.includes(event) && req.body.final !== true) {
         const allowedF = (await examOfAttempt(t.query, a)).options.focusWarnings;

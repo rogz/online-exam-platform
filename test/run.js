@@ -1000,6 +1000,38 @@ fs.mkdirSync(SHOTS, { recursive: true });
   const recRes = await teacher.evaluate(async (id) => (await (await fetch('/api/teacher/exams/' + id + '/results')).json()).attempts[0].left_count, recExam);
   ok(recRes === 4, 'Results show "Left the exam page 4×"');
 
+  // iPad: the on-screen keyboard is not "leaving". Full screen is not asked on tablets (Safari leaves it when the keyboard
+  // opens), and typing on the page while it reports "no focus" (keyboard, dictation, Scribble) gives no warning
+  const padExam = await teacher.evaluate(async () => {
+    const post = async (u, b) => (await fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify(b) })).json();
+    const cls = (await (await fetch('/api/teacher/classes')).json()).classes[0];
+    const q = (await (await fetch('/api/teacher/questions')).json()).questions.find((x) => x.type === 'ESSAY');
+    const x = (await post('/api/teacher/exams', { classId: cls.id, title: 'iPad quiz', questionIds: [q.id], timeLimitMinutes: 10, allowedDevices: 'TABLET', faceMode: 'OFF',
+      options: { securityLevel: 'CUSTOM', requireFullscreen: true, focusWarnings: 2, requireMonitorCheck: false },
+      startAt: new Date(Date.now() - 60000).toISOString(), endAt: new Date(Date.now() + 3600000).toISOString() })).exam;
+    await post('/api/teacher/exams/' + x.id, { publish: true });
+    return x.id;
+  });
+  const padCtx = await browser.newContext(Object.assign({}, require('playwright').devices['iPad (gen 7)']));
+  const pad = await padCtx.newPage(); pad.on('pageerror', (e) => errors.push(e.message));
+  await pad.goto(BASE + '/'); await pad.fill('#inEmail', 'juan@student.edu'); await pad.fill('#inPass', 'student-pass-1'); await pad.click('#signIn button[type=submit]');
+  await pad.waitForURL(/\/student/);
+  await pad.goto(BASE + '/exam?id=' + padExam); await pad.waitForSelector('#screen-rules:not([hidden])');
+  ok((await pad.textContent('#checkDevice, #sysChecks').catch(() => '')) !== null && await pad.isHidden('#ruleFullscreen'), 'on an iPad, the exam does not ask for full screen');
+  await pad.check('#agree'); await pad.click('#startBtn'); await pad.waitForSelector('#screen-exam:not([hidden])');
+  await pad.click('#questions textarea');
+  // the keyboard is up: the page says it has no focus, but the student keeps typing for 8 seconds
+  await pad.evaluate(() => { document.hasFocus = () => false; window.dispatchEvent(new Event('blur')); });
+  for (let i = 0; i < 8; i++) { await pad.keyboard.type('Ohm '); await pad.waitForTimeout(1000); }
+  const padMid = await dbOne('SELECT status, focus_warnings FROM attempts WHERE exam_id = $1', [padExam]);
+  ok(padMid.status === 'IN_PROGRESS' && !padMid.focus_warnings && await pad.isHidden('#focusWarnModal') && await pad.isHidden('#fsModal'),
+    'on an iPad, typing an answer while the page reports "no focus" gives no warning');
+  // really away (no typing, the text box closed) for longer than that still counts
+  await pad.evaluate(() => { document.activeElement.blur(); window.dispatchEvent(new Event('blur')); });
+  await pad.waitForSelector('#focusWarnModal:not([hidden])', { timeout: 12000 });
+  ok(true, 'on an iPad, really leaving the exam (nothing typed or tapped) still gives a warning');
+  await padCtx.close();
+
   // ── Unstable internet: the exam keeps going offline, answers are sent when the internet is back ──
   const netExam = await mkExam('Unstable internet quiz', {});
   await student.goto(BASE + '/exam?id=' + netExam);

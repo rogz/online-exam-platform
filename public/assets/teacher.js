@@ -896,7 +896,7 @@
     };
     const SEC_SUM = {
       PRACTICE: ['Any device, including phones', 'No camera', '3 warnings for leaving the exam, then void', 'Copy and paste allowed'],
-      STANDARD: ['Computers and tablets', 'Full screen (leaving it counts like switching tabs)', 'Face checked by the camera before starting', '2 warnings for leaving the exam, then void', 'No second monitor; copy and paste blocked', 'Camera software (OBS, ManyCam) refused'],
+      STANDARD: ['Computers and tablets', 'Full screen on computers (leaving it counts like switching tabs)', 'Face checked by the camera before starting', '2 warnings for leaving the exam, then void', 'No second monitor; copy and paste blocked', 'Camera software (OBS, ManyCam) refused'],
       STRICT: () => ['<b>Safe Exam Browser</b> (Windows, Mac or iPad): no other apps, websites, screen sharing, remote control or second screen',
         'Camera watches: <label class="check inline"><input type="radio" name="eCamWatch" value="HANDS"' + ($('#oHands').checked ? ' checked' : '') + '> the <b>hands and desk</b></label> <label class="check inline"><input type="radio" name="eCamWatch" value="FACE"' + ($('#oHands').checked ? '' : ' checked') + '> the <b>face</b></label>',
         $('#oHands').checked ? 'Face checked before starting' + ($('#oFaceChecks').checked ? ' and at random times' : '') + '; typing while the hands don\'t move is flagged for you (remote control)'

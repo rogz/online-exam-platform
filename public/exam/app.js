@@ -1760,6 +1760,15 @@
 
   let blurTimer = null;
   let unfocusedSince = null;
+  // Typing, tapping or clicking on the exam page proves the student is on it. On an iPad the page can report "no focus"
+  // while the on-screen keyboard, dictation, Scribble (Apple Pencil) or the suggestions bar is in use; that is not leaving.
+  let lastHere = 0;
+  const hereNow = () => { lastHere = Date.now(); if ((unfocusedSince !== null || blurTimer) && touchDevice()) { unfocusedSince = null; clearTimeout(blurTimer); blurTimer = null; } };
+  ['input', 'beforeinput', 'keydown', 'compositionstart', 'pointerdown', 'touchstart'].forEach((t) => document.addEventListener(t, hereNow, { capture: true, passive: true }));
+  const touchDevice = () => deviceType() !== 'computer';
+  /** A blur on a tablet or phone while a text box is in use: the keyboard, not leaving (unless it lasts). */
+  const typingOnTablet = () => touchDevice() && document.visibilityState === 'visible' &&
+    (Date.now() - lastHere < 4000 || /^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName || ''));
 
   const reconnectOn = () => state.rules.reconnectSeconds > 0;
 
@@ -1785,7 +1794,9 @@
 
   function onBlur() {
     if (!state.active) return;
-    const grace = state.rules.blurGraceSeconds * 1000;
+    let grace = state.rules.blurGraceSeconds * 1000;
+    // tablets/phones while typing: wait a few seconds; any typing or tap on the page in that time cancels it
+    if (typingOnTablet()) grace = Math.max(grace, 5000);
     if (grace <= 0) {
       if (!reconnectOn()) { leftExam('LEFT_WINDOW', 'Exam window lost focus.'); return; }
       // Wait a moment so a reload (reconnect allowed) is not counted; coming back quickly still counts.
@@ -1794,8 +1805,10 @@
       return;
     }
     clearTimeout(blurTimer);
+    const since = Date.now();
     blurTimer = setTimeout(() => {
-      if (state.active && !document.hasFocus()) leftExam('LEFT_WINDOW', 'Exam window lost focus for more than ' + state.rules.blurGraceSeconds + ' s.');
+      blurTimer = null;
+      if (state.active && !document.hasFocus() && lastHere < since) leftExam('LEFT_WINDOW', 'Exam window lost focus for more than ' + Math.round(grace / 1000) + ' s.');
     }, grace);
   }
 
@@ -1805,7 +1818,10 @@
   const AWAY_LIMIT_MS = 60000; // with warnings on, staying away longer than this voids the exam
   // ── Full screen (exam option; Safe Exam Browser is full screen by itself) ──
   function needFullscreen() {
-    return !!(state.rules && state.rules.requireFullscreen && !(state.info && state.info.seb && state.info.seb.inSeb) && document.fullscreenEnabled && !state.offline);
+    // computers only: on an iPad (and phones) Safari leaves full screen by itself when the on-screen keyboard opens,
+    // which looked like the student leaving the exam (a real case: warnings, then void, while typing an answer)
+    return !!(state.rules && state.rules.requireFullscreen && !(state.info && state.info.seb && state.info.seb.inSeb) && document.fullscreenEnabled && !state.offline &&
+      deviceType() === 'computer');
   }
   function showFsModal(counted) {
     $('fsText').textContent = counted ? 'Leaving full screen counts like leaving the exam. Click the button to go back.' : 'This exam runs in full screen. Click the button to continue.';
@@ -1892,10 +1908,10 @@
       if (!state.active) return;
       if (state.awaySince && !state.rules.focusRecordOnly && Date.now() - state.awaySince > AWAY_LIMIT_MS) { voidExam('LEFT_WINDOW', 'Away from the exam for more than ' + AWAY_LIMIT_MS / 1000 + ' s.'); return; }
       if (document.visibilityState === 'hidden') { onHidden(); return; }
-      if (!document.hasFocus() && !state.unloading) {
+      if (!document.hasFocus() && !state.unloading && Date.now() - lastHere > 1500) {
         if (unfocusedSince === null) unfocusedSince = Date.now();
-        const limit = Math.max(1000, state.rules.blurGraceSeconds * 1000);
-        if (Date.now() - unfocusedSince >= limit) leftExam('LEFT_WINDOW', 'Exam window did not have focus.');
+        const limit = Math.max(touchDevice() && typingOnTablet() ? 5000 : 1000, state.rules.blurGraceSeconds * 1000);
+        if (Date.now() - unfocusedSince >= limit) leftExam('LEFT_WINDOW', 'Exam window did not have focus' + (touchDevice() ? ' (tablet/phone)' : '') + '.');
       } else {
         unfocusedSince = null;
       }

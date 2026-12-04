@@ -133,7 +133,8 @@ students. Time zone Asia/Manila. Students often use phones for everything except
   The modern engine may not send the key header, so `public/exam/seb-js.js` sends its JavaScript API value
   (`SafeExamBrowser.security.configKey`, after `updateKeys`) to `POST /api/seb-key` (`seb.checkJs`), which sets the same cookie.
   Results shows 🔒 (event `SEB`).
-- **Full screen** (`requireFullscreen`): requested on the Start click; leaving it is `FULLSCREEN_EXIT`, counted with the
+- **Full screen** (`requireFullscreen`, **computers only**: on an iPad Safari leaves full screen when the on-screen
+  keyboard opens, which warned and then voided a student typing an answer): requested on the Start click; leaving it is `FULLSCREEN_EXIT`, counted with the
   tab/window warnings (`FOCUS_EVENTS`); a "Return to full screen" button; staying out 60 s voids like being away.
 - **Camera software** (`blockVirtualCamera`): camera names like OBS Virtual Camera, ManyCam, XSplit, Snap Camera are
   refused on the exam page (with a camera chooser) and by the server (`isVirtualCamera`, `VIRTUAL_CAMERA`). Phone-as-webcam
@@ -181,6 +182,9 @@ students. Time zone Asia/Manila. Students often use phones for everything except
 
 ### Exam integrity (exam screen, `public/exam/`)
 - **Leaving the exam** (tab switch, minimize, Alt+Tab, clicking another app): voids at once, or after
+  On tablets and phones, typing or tapping on the exam page proves the student is there: the page may report "no
+  focus" while the on-screen keyboard, dictation or Scribble is in use (an iPad student got warnings while typing), so
+  a blur there waits 5 s and is cancelled by any input on the page; leaving the app (page hidden) counts as before.
   **Tab/window warnings** (per exam, default 0). One warning per time away; staying away > 1 minute voids.
   Or **only record it** (`focusRecordOnly`, a tick box under the security settings; owner's request for practice and
   open-notes exams): leaving is logged once per time away ("Recorded (allowed in this exam)"), no warning, never voids

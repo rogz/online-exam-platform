@@ -9,6 +9,10 @@
 // 3. When the exam page (/exam?id=…) is opened that way, the site sets a signed cookie for that exam. Starting a Strict
 //    exam needs that cookie. Pages and checks here don't touch the database.
 //
+// 4. SEB for Mac/iPad with the modern browser engine (needed for the camera; the old "classic WebView" is deprecated and has
+//    no camera) may not send the header on every page; its JavaScript API (SafeExamBrowser.security.configKey = the same
+//    hash for the page URL) is sent to /api/seb-key instead (checkJs), which sets the same cookie.
+//
 // "verified" = the Config Key matched. "detected" = SEB's name is in the browser's user agent and it sent its headers, but
 // the key didn't match (e.g. a different SEB version computes it differently). The admin decides in Site settings whether
 // "detected" is enough (until the key has been confirmed with a real SEB, it is).
@@ -33,8 +37,11 @@ function settings(base, examId) {
     browserWindowAllowReload: true,
     showReloadButton: true,
     showTaskBar: true,
-    allowVideoCapture: true,  // the exam camera
+    allowVideoCapture: true,  // the exam camera (SEB for Windows)
     allowAudioCapture: true,  // microphone clips (only when the exam records them)
+    browserMediaCaptureCamera: true,      // the camera in SEB for Mac/iPad
+    browserMediaCaptureMicrophone: true,  // the microphone in SEB for Mac/iPad
+    browserWindowWebView: 3,  // SEB for Mac: always the modern browser engine (the classic one is deprecated and has no camera)
     allowSpellCheck: false,
     URLFilterEnable: false,
   };
@@ -81,6 +88,23 @@ function check(req, examId) {
   return null;
 }
 
+/** SEB's JavaScript API on a page: url = the page address (without #…), hash = SafeExamBrowser.security.configKey. */
+function checkJs(req, examId, url, hash, ua) {
+  const base = baseUrl(req);
+  const page = examId === 'check' ? base + '/seb-check' : base + '/exam?id=' + examId;
+  url = String(url || '').split('#')[0];
+  if (!(url === page || url.startsWith(page + '&') || url.startsWith(page + '?'))) return null;
+  hash = String(hash || '').toLowerCase();
+  if (hash && hash === sha256(url + configKey(settings(base, examId)))) return 'verified';
+  if (/\bSEB\//.test(String(ua || '')) && hash) return 'detected';
+  return null;
+}
+function rememberLevel(req, res, examId, level) {
+  const exp = Date.now() + TTL_MS;
+  res.cookie(cookieName(examId), level + '.' + exp + '.' + sign(examId + '|' + level + '|' + exp),
+    { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: TTL_MS, path: '/' });
+}
+
 const cookieName = (examId) => 'ewseb_' + String(examId).replace(/-/g, '').slice(0, 12);
 const TTL_MS = 12 * 3600 * 1000;
 
@@ -88,9 +112,8 @@ const TTL_MS = 12 * 3600 * 1000;
 function rememberPage(req, res, examId) {
   const level = check(req, examId);
   if (!level) return null;
-  const exp = Date.now() + TTL_MS;
-  res.cookie(cookieName(examId), level + '.' + exp + '.' + sign(examId + '|' + level + '|' + exp),
-    { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: TTL_MS, path: '/' });
+  if (level === 'detected' && fromCookie(req, examId) === 'verified') return 'verified'; // already verified by the JavaScript API
+  rememberLevel(req, res, examId, level);
   return level;
 }
 
@@ -112,4 +135,4 @@ function parseCookie(h) {
 /** True when the browser says it is SEB (for showing the "Quit" button and skipping checks SEB does itself). */
 const isSebAgent = (ua) => /\bSEB\//.test(String(ua || ''));
 
-module.exports = { settings, configKey, plist, launchUrl, check, rememberPage, fromCookie, baseUrl, isSebAgent, sha256 };
+module.exports = { settings, configKey, plist, launchUrl, check, checkJs, rememberLevel, rememberPage, fromCookie, baseUrl, isSebAgent, sha256 };

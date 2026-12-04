@@ -42,6 +42,17 @@ function createApp() {
   api.use(auth.loadUser);
   api.use('/attempt', require('./src/routes/attempt')); // has its own body parsing (sendBeacon support)
   api.use(express.json({ limit: '1mb' }));
+  // Safe Exam Browser's JavaScript API (SEB for Mac/iPad with the modern engine): verify its Config Key, remember it like the header
+  api.post('/seb-key', (req, res) => {
+    const b = req.body || {};
+    const examId = b.examId === 'check' ? 'check' : String(b.examId || '').toLowerCase();
+    if (examId !== 'check' && !/^[0-9a-f-]{36}$/.test(examId)) return res.status(400).json({ ok: false, error: 'Bad exam.' });
+    if (req.get('X-Requested-With') !== 'fetch') return res.status(403).json({ ok: false, error: 'Blocked.' });
+    let level = seb.checkJs(req, examId, b.url, b.configKey, req.get('user-agent'));
+    if (level === 'detected' && seb.fromCookie(req, examId) === 'verified') level = 'verified';
+    if (level) seb.rememberLevel(req, res, examId, level);
+    res.json({ ok: true, level });
+  });
   api.use(auth.sameSiteOnly);
   api.use('/auth', require('./src/routes/auth'));
   api.use('/admin', require('./src/routes/admin'));

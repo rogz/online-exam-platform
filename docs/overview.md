@@ -127,6 +127,11 @@ students. Time zone Asia/Manila. Students often use phones for everything except
   `detected` is accepted; the admin setting "accept Safe Exam Browser only with this site's exact settings"
   (`sebStrict`) makes it `verified` only. `/seb-check` (and `/seb/check.seb`) is a test page for students and for
   confirming the key. Inside SEB the monitor check is skipped (SEB blocks second screens) and full screen isn't asked.
+  **SEB for Mac**: with `sendBrowserExamKey` its automatic engine choice is the old "classic WebView" (deprecated, no
+  camera: a student hit this), so the settings force the modern engine (`browserWindowWebView: 3`) and allow its camera
+  and microphone (`browserMediaCaptureCamera`/`Microphone`; `allowVideoCapture`/`AudioCapture` are the Windows keys).
+  The modern engine may not send the key header, so `public/exam/seb-js.js` sends its JavaScript API value
+  (`SafeExamBrowser.security.configKey`, after `updateKeys`) to `POST /api/seb-key` (`seb.checkJs`), which sets the same cookie.
   Results shows 🔒 (event `SEB`).
 - **Full screen** (`requireFullscreen`): requested on the Start click; leaving it is `FULLSCREEN_EXIT`, counted with the
   tab/window warnings (`FOCUS_EVENTS`); a "Return to full screen" button; staying out 60 s voids like being away.

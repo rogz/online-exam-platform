@@ -33,9 +33,14 @@
     </section>
   </main>
   <script src="/exam/camera.js"></script>
+  <script src="/exam/seb-js.js"></script>
   <script>
-  (function () {
+  (async function () {
     const info = /*SEB_INFO*/null || {};
+    if (window.SafeExamBrowser && info.level !== 'verified') { // SEB for Mac/iPad: the JavaScript API instead of the header
+      const lv = await window.sebJsKey('check');
+      if (lv) { info.level = lv; info.jsApi = true; }
+    }
     const $ = (id) => document.getElementById(id);
     const set = (id, ok, text) => {
       const li = $(id); li.className = ok === null ? '' : ok ? 'ok' : 'bad';
@@ -45,7 +50,7 @@
       : info.level === 'detected' ? 'Working, but the settings could not be verified. Tell your teacher (it still works for exams unless they turned on the strict check).'
         : info.sebAgent ? 'Safe Exam Browser found, but this page was not opened with the test link.' : 'Not open: this page must be opened in Safe Exam Browser (use the test link on the exam page).');
     $('quitBtn').hidden = !info.sebAgent;
-    $('tech').textContent = 'Level: ' + (info.level || 'none') + ' · Key header: ' + (info.keyHeader ? 'yes' : 'no') + ' · ' + (info.userAgent || '');
+    $('tech').textContent = 'Level: ' + (info.level || 'none') + ' · Key header: ' + (info.keyHeader ? 'yes' : 'no') + (info.jsApi ? ' · JavaScript API: yes' : '') + ' · ' + (info.userAgent || '');
     set('cFace', null, 'Not tested yet'); set('cHands', null, 'Not tested yet');
     let faceOk = false, handsOk = false;
     $('camBtn').onclick = async () => {

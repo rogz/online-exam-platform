@@ -809,6 +809,24 @@ fs.mkdirSync(SHOTS, { recursive: true });
   await sebPage.goto(BASE + '/seb-check'); await sebPage.waitForSelector('#cSeb.ok');
   ok((await sebPage.textContent('#cSeb')).includes('settings verified'), 'the Safe Exam Browser test page confirms it works');
   await sebCtx.close();
+  // SEB for Mac with the modern engine (the camera needs it; "classic WebView" is deprecated): no header, but its JavaScript API
+  ok(sebFile.includes('<key>browserWindowWebView</key>\n  <integer>3</integer>') && sebFile.includes('<key>browserMediaCaptureCamera</key>\n  <true/>'),
+    'the settings file asks SEB for Mac for the modern browser engine and allows its camera');
+  const macCtx = await browser.newContext({ viewport: { width: 1280, height: 860 }, userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15 SEB/3.7.1' });
+  const macPage = await macCtx.newPage(); macPage.on('pageerror', (e) => errors.push(e.message));
+  await macPage.addInitScript((key) => {
+    window.SafeExamBrowser = { security: { configKey: '', updateKeys(cb) {
+      const data = new TextEncoder().encode(location.href.split('#')[0] + key);
+      crypto.subtle.digest('SHA-256', data).then((h) => { this.configKey = [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join(''); cb(); });
+    } } };
+  }, sebLib.configKey(sebLib.settings(BASE, 'check')));
+  await macPage.goto(BASE + '/seb-check'); await macPage.waitForSelector('#cSeb.ok');
+  ok((await macPage.textContent('#cSeb')).includes('settings verified') && (await macPage.textContent('#tech')).includes('JavaScript API: yes'),
+    'SEB for Mac (modern engine, no header): its JavaScript API verifies the settings on the test page');
+  const wrongKey = await macPage.evaluate(async (examId) => (await (await fetch('/api/seb-key', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+    body: JSON.stringify({ examId, url: location.origin + '/exam?id=' + examId, configKey: 'ab'.repeat(32) }) })).json()).level, sebExam);
+  ok(wrongKey === 'detected', 'a wrong key from the JavaScript API is not "verified"');
+  await macCtx.close();
   // full screen: leaving it counts like leaving the exam (a warning, then void)
   const fsExam = await mkStrict('Full screen quiz', 'OFF', { securityLevel: 'CUSTOM', requireFullscreen: true, focusWarnings: 2 });
   await student.goto(BASE + '/exam?id=' + fsExam); await student.waitForSelector('#screen-rules:not([hidden])');

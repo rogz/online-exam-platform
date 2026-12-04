@@ -2017,6 +2017,7 @@
       return;
     }
     try {
+      if (window.SafeExamBrowser && window.sebJsKey) await window.sebJsKey(state.examId); // SEB for Mac/iPad: verify before reading the exam
       state.info = await api('getExam', { examId: state.examId }, 3);
       state.serverOffset = state.info.exam.serverNow - Date.now();
       renderRules();

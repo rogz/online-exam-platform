@@ -571,7 +571,9 @@
     $('ruleFullscreen').hidden = !needFullscreen();
     renderSeb();
     const fw = focusAllowed();
-    if (state.rules.focusRecordOnly) {
+    if (inSebNow() && !state.rules.focusRecordOnly) {
+      $('ruleFocus').innerHTML = '<b>Safe Exam Browser blocks other apps and websites.</b> If one of its own messages pops up, close it and carry on: it does not void your exam (your teacher sees it in the log).';
+    } else if (state.rules.focusRecordOnly) {
       $('ruleFocus').innerHTML = '<b>You may switch tabs or apps in this exam.</b> It does not void your exam, but your teacher sees each time you leave the exam page.';
       $('agreeText').textContent = 'I have read the rules. I understand that my teacher sees when I leave the exam page, and that using a second monitor will void my exam.';
     } else if (fw > 0) {
@@ -1856,17 +1858,21 @@
       : 'This page is open in Safe Exam Browser, but not through this exam\'s link. Quit it, then use the "Open in Safe Exam Browser" button.';
   }
 
+  const inSebNow = () => !!(state.info && state.info.seb && state.info.seb.inSeb && state.info.seb.status);
+  const recordFocusOnly = () => !!(state.rules.focusRecordOnly || inSebNow());
   const focusAllowed = () => { const n = Number(state.rules.focusWarnings); return Number.isFinite(n) && n > 0 ? n : 0; };
 
   /** The student left the exam (tab switch, another window). One warning per time away, then void. */
   function leftExam(event, detail) {
     if (!state.active || state.voided || state.unloading) return;
     if (state.awaySince) return; // already counted this time away
-    if (state.rules.focusRecordOnly) {
-      // allowed in this exam: recorded for the teacher once per time away; no warning, never voids
+    if (recordFocusOnly()) {
+      // allowed in this exam, or inside Safe Exam Browser (which blocks other apps itself: a focus loss there is SEB's own
+      // pop-up): recorded for the teacher once per time away; no warning, never voids (the server decides too)
       state.awaySince = Date.now();
       const rec = { attemptId: state.attemptId, event, detail, recorded: true };
-      api('violation', rec, 3).catch((e) => { if (e.code !== 'VOIDED' && !beacon('violation', rec)) sendReliably('violation', rec); });
+      api('violation', rec, 3).then((r) => { if (r.status === 'VOIDED') showVoid(event); })
+        .catch((e) => { if (e.code === 'VOIDED') showVoid(event); else if (!beacon('violation', rec)) sendReliably('violation', rec); });
       return;
     }
     if ((state.focusWarnings || 0) >= focusAllowed()) { voidExam(event, detail); return; }
@@ -1906,7 +1912,7 @@
     if (state.active) {
       checkMonitorDuringExam();
       if (!state.active) return;
-      if (state.awaySince && !state.rules.focusRecordOnly && Date.now() - state.awaySince > AWAY_LIMIT_MS) { voidExam('LEFT_WINDOW', 'Away from the exam for more than ' + AWAY_LIMIT_MS / 1000 + ' s.'); return; }
+      if (state.awaySince && !recordFocusOnly() && Date.now() - state.awaySince > AWAY_LIMIT_MS) { voidExam('LEFT_WINDOW', 'Away from the exam for more than ' + AWAY_LIMIT_MS / 1000 + ' s.'); return; }
       if (document.visibilityState === 'hidden') { onHidden(); return; }
       if (!document.hasFocus() && !state.unloading && Date.now() - lastHere > 1500) {
         if (unfocusedSince === null) unfocusedSince = Date.now();

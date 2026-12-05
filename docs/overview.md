@@ -127,6 +127,8 @@ students. Time zone Asia/Manila. Students often use phones for everything except
   `detected` is accepted; the admin setting "accept Safe Exam Browser only with this site's exact settings"
   (`sebStrict`) makes it `verified` only. `/seb-check` (and `/seb/check.seb`) is a test page for students and for
   confirming the key. Inside SEB the monitor check is skipped (SEB blocks second screens) and full screen isn't asked.
+  **Inside SEB** (its cookie for the exam), leaving the window is only recorded ("Recorded (inside Safe Exam Browser…)"),
+  never warned or voided: SEB blocks other apps and Alt+Tab itself, and a flickering SEB pop-up voided a student.
   **SEB for Mac**: with `sendBrowserExamKey` its automatic engine choice is the old "classic WebView" (deprecated, no
   camera: a student hit this), so the settings force the modern engine (`browserWindowWebView: 3`) and allow its camera
   and microphone (`browserMediaCaptureCamera`/`Microphone`; `allowVideoCapture`/`AudioCapture` are the Windows keys).

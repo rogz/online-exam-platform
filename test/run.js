@@ -802,6 +802,14 @@ fs.mkdirSync(SHOTS, { recursive: true });
   await sebPage.goto(BASE + '/exam?id=' + sebExam); await sebPage.waitForSelector('#screen-rules:not([hidden])');
   ok(await sebPage.isHidden('#sebPanel') && await sebPage.isVisible('#startBtn') && await sebPage.isVisible('#ruleSeb'), 'opened in Safe Exam Browser, the Start button appears');
   await sebPage.check('#agree'); await sebPage.click('#startBtn'); await sebPage.waitForSelector('#screen-exam:not([hidden])');
+  // inside Safe Exam Browser a focus loss is SEB's own pop-up (it blocks other apps): recorded, no warning, no void
+  for (let i = 0; i < 3; i++) {
+    await sebPage.evaluate(() => window.dispatchEvent(new Event('blur'))); await sebPage.waitForTimeout(1300);
+    await sebPage.evaluate(() => window.dispatchEvent(new Event('focus'))); await sebPage.waitForTimeout(1000);
+  }
+  const sebFocus = await dbOne(`SELECT a.status, (SELECT count(*) FROM violations v WHERE v.attempt_id = a.id AND v.detail LIKE 'Recorded (inside Safe Exam Browser%')::int AS n FROM attempts a WHERE a.exam_id = $1`, [sebExam]);
+  ok(sebFocus.status === 'IN_PROGRESS' && sebFocus.n === 3 && await sebPage.isHidden('#voidModal') && await sebPage.isHidden('#focusWarnModal'),
+    'inside Safe Exam Browser, a pop-up taking the focus 3 times does not void the exam; each time is recorded (' + sebFocus.n + ')');
   const sebEv = await dbOne(`SELECT v.detail FROM violations v JOIN attempts a ON a.id = v.attempt_id WHERE a.exam_id = $1 AND v.event = 'SEB'`, [sebExam]);
   ok(sebEv && sebEv.detail.includes('verified'), 'the exam starts, and Results records "Safe Exam Browser: verified"');
   await sebPage.click('#submitBtn'); await sebPage.click('#confirmYes'); await sebPage.waitForSelector('#screen-result:not([hidden])');

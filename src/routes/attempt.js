@@ -499,9 +499,15 @@ const actions = {
         }
       }
       // Leaving the exam (tab switch, another window): only recorded, if the exam says so (never voids)
-      if (FOCUS_EVENTS.includes(event) && (await examOfAttempt(t.query, a)).options.focusRecordOnly) {
-        await logEvent(t.query, a.id, event, 'Recorded (allowed in this exam): ' + detail);
-        return { status: a.status, recorded: true };
+      // Inside Safe Exam Browser (its cookie for this exam): SEB itself blocks other apps and Alt+Tab, so a focus loss there
+      // is SEB's own pop-up or a system message (a student was voided by a flickering SEB window): recorded, never voids.
+      if (FOCUS_EVENTS.includes(event)) {
+        const fx = await examOfAttempt(t.query, a);
+        const inSeb = !!seb.fromCookie(req, fx.id);
+        if (fx.options.focusRecordOnly || inSeb) {
+          await logEvent(t.query, a.id, event, (inSeb ? 'Recorded (inside Safe Exam Browser, which blocks other apps): ' : 'Recorded (allowed in this exam): ') + detail);
+          return { status: a.status, recorded: true };
+        }
       }
       // Leaving the exam (tab switch, another window): warnings first, if the exam allows them.
       if (FOCUS_EVENTS.includes(event) && req.body.final !== true) {

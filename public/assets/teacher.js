@@ -635,9 +635,10 @@
         <fieldset><legend>When</legend>
           <div class="field"><label for="eStart">Opens</label><input type="datetime-local" id="eStart" value="${App.toLocalInput(v('start_at', null))}"></div>
           <div class="field"><label for="eEnd">Closes</label><input type="datetime-local" id="eEnd" value="${App.toLocalInput(v('end_at', null))}"></div>
-          <div class="field"><label for="eLimit">Time limit (minutes, 0 = until it closes)</label><input type="number" id="eLimit" min="0" value="${v('time_limit_min', 60)}"></div>
-          <div class="field"><label for="ePass">Exam password <span class="muted">(optional)</span></label><input type="text" id="ePass" value="${esc(v('password', '') || '')}" autocomplete="off">
-            <div class="hint">If set, students must type it to start, e.g. announce it in the room.</div></div></fieldset>
+          <div class="field" data-online><label for="eLimit">Time limit (minutes, 0 = until it closes)</label><input type="number" id="eLimit" min="0" value="${v('time_limit_min', 60)}"></div>
+          <div class="field" data-online><label for="ePass">Exam password <span class="muted">(optional)</span></label><input type="text" id="ePass" value="${esc(v('password', '') || '')}" autocomplete="off">
+            <div class="hint">If set, students must type it to start, e.g. announce it in the room.</div></div>
+          <div class="hint" data-paper hidden>Printed papers: keying in the answers works only between these times. Set <b>Opens</b> to the start of the exam (or when you collect the papers), so no one can see the questions on the key-in page early. No time limit or password is needed: the exam is on paper, in the room.</div></fieldset>
         <fieldset><legend>Questions</legend>
           <div class="field"><label for="ePick">Questions per student (0 = all selected)</label><input type="number" id="ePick" min="0" value="${v('pick_count', 0)}">
             <div class="hint">e.g. select 50 and enter 10: each student gets a different random 10.</div></div>
@@ -654,7 +655,7 @@
           <label class="check"><input type="checkbox" id="eShufC"${v('shuffle_c', true) ? ' checked' : ''}> Shuffle multiple-choice options</label>
           <label class="check"><input type="checkbox" id="eScore"${v('show_score', true) ? ' checked' : ''}> Show score to students after submitting</label>
           <label class="check" style="margin-left:24px"><input type="checkbox" id="oRank"${o.showRank !== false ? ' checked' : ''}> Also show their rank and the class statistics (e.g. Rank 3/35, mean, median)</label></fieldset>
-        <fieldset><legend>How questions are shown</legend>
+        <fieldset data-online><legend>How questions are shown</legend>
           <select id="eMode">${opt('ALL', v('display_mode', 'ALL'), 'All on one page (scroll)')}${opt('ONE', v('display_mode', 'ALL'), 'One question at a time')}</select>
           <label class="check"><input type="checkbox" id="eBack"${v('allow_back', true) ? ' checked' : ''}> Allow going back to previous questions</label>
           <div class="field"><label for="eQsec">Time limit per question (seconds, 0 = none)</label><input type="number" id="eQsec" min="0" value="${v('question_seconds', 0)}"></div></fieldset>
@@ -688,7 +689,7 @@
           <div class="row" id="offlineMinRow" style="gap:6px;align-items:center;margin-top:8px"${net === 'STRICT' ? ' hidden' : ''}><span class="small">Accept answers finished in time but sent up to</span>
             <input type="number" id="oOfflineMin" min="0" max="1440" value="${o.offlineSubmitMinutes === undefined ? 60 : o.offlineSubmitMinutes}" style="width:80px" aria-label="Minutes after the deadline">
             <span class="small">minutes after the deadline</span></div></fieldset>
-        <fieldset><legend>Security</legend>
+        <fieldset data-online><legend>Security</legend>
           <div class="netchoice seclevels" id="secLevels">
             ${[['PRACTICE', 'Practice', 'Practice quizzes and take-home work: any device, no camera, a few tab warnings.'],
               ['STANDARD', 'Standard', 'Regular quizzes: computer or tablet, full screen, face checked at the start, 2 tab warnings.'],
@@ -905,6 +906,9 @@
       $('#offlineMinRow').hidden = netNow === 'STRICT';
       $('#offlineMore').hidden = netNow !== 'OFFLINE';
       $('#paperMore').hidden = netNow !== 'PAPER';
+      // printed papers: the online settings (time limit, password, display, security) don't apply, so they are hidden
+      $$('[data-online]').forEach((n) => { n.hidden = netNow === 'PAPER'; });
+      $$('[data-paper]').forEach((n) => { n.hidden = netNow !== 'PAPER'; });
       $('#oSnapHour').disabled = $('#eFace').value !== 'ALWAYS' || !$('#oRandSnap').checked;
     }
     ['pSearch', 'pType', 'pTopic', 'pFolder'].forEach((i) => $('#' + i).addEventListener('input', drawPicker));

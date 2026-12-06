@@ -199,6 +199,9 @@ For departmental exams (several sections of one course, 200+ students): one teac
   the author's bank); the receiver sets only class, open/close times, password and *show score*. When the author
   changes the exam, the copy shows *Updated by the author* and **Take the update**. The author's Team page lists who
   accepted, with students, submissions and average. An author can't delete a question that a shared exam uses.
+- **Online settings hidden for paper exams**: with *Paper* chosen, the editor hides the time limit, password, *How
+  questions are shown* and *Security* (`[data-online]` in `teacher.js`; they don't apply: the exam is on paper, key-in has
+  no timer or checks) and shows a hint to set *Opens* to the exam start; the shared-exam page hides the password too.
 - **Paper exams** (exam editor → *Internet at the exam place* → *Paper*; `options.paperMode`): each student gets a printed
   paper with a **code** (XXXX-XXXX, no look-alike letters; `papers` table). Results → **Papers**: *Make papers* deals one
   paper per student; across all sections of a shared exam the least-used question versions go first and no two

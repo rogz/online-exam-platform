@@ -130,7 +130,7 @@
     view.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:12px"><h1 style="margin:0">${esc(x.title)}</h1>
       <div class="row"><a class="btn primary" href="/preview?id=${x.id}" target="_blank" rel="noopener">👁 Preview</a>${o.paperMode ? '' : '<button type="button" class="btn" id="copyExamLink">🔗 Copy link</button>'}<a class="btn" href="#results/${x.id}">${o.paperMode ? 'Papers &amp; results' : 'Results'}</a><button type="button" class="btn danger" id="delBtn">Delete</button></div></div>
       <div class="note info" style="margin-bottom:12px">👥 <b>Shared by ${esc(sh.author || 'another teacher')}.</b> The questions and settings come from their exam (a corrected answer key counts here too).
-        You choose the class, the date and time, the password, and when to publish.</div>
+        You choose the class, the date and time${o.paperMode ? '' : ', the password'}, and when to publish.</div>
       ${sh.changed ? `<div class="note warn row" style="justify-content:space-between;align-items:center;margin-bottom:12px"><span><b>Updated by the author</b>: ${esc(sh.author)} changed the questions or settings${sh.changedAt ? ' (' + esc(fmt(sh.changedAt)) + ')' : ''}.</span>
         <button type="button" class="btn primary" id="takeUpd">Use the update</button></div>` : ''}
       ${sh.gone ? '<div class="note warn" style="margin-bottom:12px">The author deleted their exam. Yours still works as it is.</div>' : ''}
@@ -140,8 +140,8 @@
         <fieldset><legend>When</legend>
           <div class="field"><label for="eStart">Opens</label><input type="datetime-local" id="eStart" value="${App.toLocalInput(x.start_at)}"></div>
           <div class="field"><label for="eEnd">Closes</label><input type="datetime-local" id="eEnd" value="${App.toLocalInput(x.end_at)}"></div>
-          ${o.paperMode ? '<div class="hint">For a paper exam this is when students can key in their answers.</div>' : ''}
-          <div class="field"><label for="ePass">Exam password <span class="muted">(optional${o.offlineMode ? '; an offline exam needs 8+ letters or numbers' : ''})</span></label><input type="text" id="ePass" value="${esc(x.password || '')}" autocomplete="off"></div></fieldset>
+          ${o.paperMode ? '<div class="hint">For a paper exam this is when students can key in their answers. Set <b>Opens</b> to the start of the exam (or when you collect the papers), so no one can see the questions on the key-in page early.</div>' : ''}
+          <div class="field"${o.paperMode ? ' hidden' : ''}><label for="ePass">Exam password <span class="muted">(optional${o.offlineMode ? '; an offline exam needs 8+ letters or numbers' : ''})</span></label><input type="text" id="ePass" value="${esc(x.password || '')}" autocomplete="off"></div></fieldset>
         <label class="check"><input type="checkbox" id="eScore"${x.show_score ? ' checked' : ''}> Show score to students after submitting</label>
         <div class="row" style="margin-top:10px"><button type="button" class="btn" id="saveBtn">Save</button>
           ${x.published ? '<button type="button" class="btn" id="unpubBtn">Unpublish</button>' : '<button type="button" class="btn primary" id="pubBtn">Save &amp; publish</button>'}</div>

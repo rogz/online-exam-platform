@@ -2074,6 +2074,12 @@ fs.mkdirSync(SHOTS, { recursive: true });
       startAt: new Date(Date.now() - 3600e3).toISOString(), endAt: new Date(Date.now() + 86400e3).toISOString(),
       options: { paperMode: true, paperWorkSpace: 'quarter', parts: [{ title: 'Part I – Objective', types: ['TF'] }, { title: 'Part II – Problem solving', types: ['FIB'] }] } })).exam;
     ok(px && px.options.paperMode, 'a paper exam is created');
+    await teacher.goto(BASE + '/teacher#exam/' + px.id); await teacher.waitForSelector('#paperMore:not([hidden])');
+    const hiddenOnline = await teacher.evaluate(() => ({ sec: document.querySelector('[data-online] #secLevels').closest('fieldset').hidden, limit: document.getElementById('eLimit').closest('.field').hidden,
+      pass: document.getElementById('ePass').closest('.field').hidden, hint: !document.querySelector('[data-paper]').hidden }));
+    await teacher.click('input[name=eNet][value=ONLINE]');
+    const shownOnline = await teacher.evaluate(() => !document.getElementById('eLimit').closest('.field').hidden && !document.querySelector('[data-online] #secLevels').closest('fieldset').hidden);
+    ok(hiddenOnline.sec && hiddenOnline.limit && hiddenOnline.pass && hiddenOnline.hint && shownOnline, 'for printed papers the editor hides the time limit, password and security settings (they come back for an online exam)');
     ok((await post(teacher, '/api/teacher/exams/' + px.id, { publish: true })).exam.published, 'and published');
 
     // Maria shares it; Ana sees it waiting and accepts it into her class

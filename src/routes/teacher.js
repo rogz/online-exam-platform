@@ -238,14 +238,22 @@ router.post('/classes/:id/grades/config', async (req, res) => {
   const own = new Set((await db.many('SELECT id FROM exams WHERE class_id = $1', [c.id])).map((x) => x.id));
   cfg.categories.forEach((cat) => cat.items.forEach((it) => { if (it.examId && !own.has(it.examId)) it.examId = null; })); // only this class's exams
   await db.query('UPDATE classes SET grade_config = $1 WHERE id = $2', [JSON.stringify(cfg), c.id]);
-  // copy the setup to other sections (exam links are per class, so they are not copied)
+  // copy to other sections: only the grade table (equivalent grades, INC, failing grade, CQI passing score; their columns
+  // and scores stay), or everything (exam links are per class, so they are not copied)
   const to = Array.isArray(req.body.copyTo) ? req.body.copyTo.filter(isUuid).slice(0, 30) : [];
+  const tableOnly = req.body.copyWhat !== 'all';
   let copied = 0;
   for (const id of to) {
-    const o = await db.one('SELECT id FROM classes WHERE id = $1 AND teacher_id = $2', [id, req.user.id]);
+    const o = await db.one('SELECT id, grade_config FROM classes WHERE id = $1 AND teacher_id = $2', [id, req.user.id]);
     if (!o) continue;
-    const copy = JSON.parse(JSON.stringify(cfg));
-    copy.categories.forEach((cat) => cat.items.forEach((it) => { it.examId = null; }));
+    let copy;
+    if (tableOnly) {
+      copy = o.grade_config ? gradesLib.normalizeConfig(o.grade_config) : gradesLib.defaultConfig();
+      Object.assign(copy, { scale: JSON.parse(JSON.stringify(cfg.scale)), incMin: cfg.incMin, failGrade: cfg.failGrade, passingPct: cfg.passingPct });
+    } else {
+      copy = JSON.parse(JSON.stringify(cfg));
+      copy.categories.forEach((cat) => cat.items.forEach((it) => { it.examId = null; }));
+    }
     await db.query('UPDATE classes SET grade_config = $1 WHERE id = $2', [JSON.stringify(copy), o.id]);
     copied++;
   }

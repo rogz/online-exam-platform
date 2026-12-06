@@ -158,7 +158,8 @@ students. Time zone Asia/Manila. Students often use phones for everything except
   points → equivalent grade from a table per class (default 96.72→1.0 … 70→3.0, INC from 65, else 5.0) and
   PASSED/INC/FAILED; CQI block: passing score (70%), no./% passed per item, CO attainment (avg % passed per CO per
   category, weighted by category), grade distribution, INC count (`src/grades.js`). Setup in `classes.grade_config`,
-  "Also use this setup for" copies it to other sections (without exam links). Download Excel: `src/xlsx.js` (a small
+  "Copy to other classes": only the grade table (`copyWhat` default: scale, INC, failing grade, CQI %; their columns
+  stay) or everything (`copyWhat: 'all'`, without exam links). Download Excel: `src/xlsx.js` (a small
   xlsx writer, formulas included; checked with LibreOffice). Teacher-only; no summary sheet across sections (owner's choice).
 - **Help this student** (Results → Answers, for an attempt not submitted): extra time / **Let them continue** after a
   void or a crash (same questions, the server's saved answers come back; the student reopens within 30 min,

@@ -907,14 +907,25 @@ fs.mkdirSync(SHOTS, { recursive: true });
   const gsCfg = { categories: [
     { id: 'cq', name: 'Quizzes', weight: 5, items: [{ id: 'q1', code: 'QILO1', co: 'CO1', ilo: 'ILO1', max: 10 }, { id: 'q2', code: 'QILO2', co: 'CO2', ilo: 'ILO2', max: 10, examId: gsRow.exam_id }] },
     { id: 'ce', name: 'Major Exams', weight: 95, items: [{ id: 'e1', code: 'E1', co: 'CO1', ilo: 'ILO1-6', max: 100 }] }] };
+  const gsTmpClass = await teacher.evaluate(async () => (await (await fetch('/api/teacher/classes', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+    body: JSON.stringify({ name: 'GS copy test', section: 'Z' }) })).json()).class.id); // another section to copy to (deleted below)
   const gsOthers = await teacher.evaluate(async (id) => (await (await fetch('/api/teacher/classes/' + id + '/grades')).json()).otherClasses, gsClass);
   const gsSaved = await teacher.evaluate(async ([id, cfg, to]) => (await (await fetch('/api/teacher/classes/' + id + '/grades/config', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-    body: JSON.stringify({ config: cfg, copyTo: to }) })).json()), [gsClass, gsCfg, gsOthers.slice(0, 1).map((o) => o.id)]);
+    body: JSON.stringify({ config: cfg, copyTo: to, copyWhat: 'all' }) })).json()), [gsClass, gsCfg, gsOthers.slice(0, 1).map((o) => o.id)]);
   ok(gsSaved.ok && gsSaved.copied === (gsOthers.length ? 1 : 0), 'the setup is saved (and can be copied to other sections)');
   if (gsOthers.length) {
     const gsCp = await dbOne('SELECT grade_config FROM classes WHERE id = $1', [gsOthers[0].id]);
     ok(gsCp.grade_config && gsCp.grade_config.categories.length === 2 && gsCp.grade_config.categories[0].items[1].examId === null, 'a copied setup keeps the columns, without the exam link (exams are per class)');
+    // only the grade table: the other class keeps its columns
+    const gsTbl = await teacher.evaluate(async ([id, cfg, to]) => (await (await fetch('/api/teacher/classes/' + id + '/grades/config', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({ config: Object.assign({}, cfg, { scale: [{ min: 95, grade: '1.0' }, { min: 75, grade: '3.0' }], incMin: 60, failGrade: '5.00' }), copyTo: to }) })).json()), [gsClass, gsCfg, [gsOthers[0].id]]);
+    const gsCp2 = (await dbOne('SELECT grade_config FROM classes WHERE id = $1', [gsOthers[0].id])).grade_config;
+    ok(gsTbl.copied === 1 && gsCp2.scale.length === 2 && gsCp2.scale[1].min === 75 && gsCp2.incMin === 60 && gsCp2.failGrade === '5.00' && gsCp2.categories.length === 2,
+      'copying only the grade table changes the other class\'s grade table, not its columns');
+    await teacher.evaluate(async ([id, cfg]) => fetch('/api/teacher/classes/' + id + '/grades/config', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({ config: cfg }) }), [gsClass, gsCfg]); // back to the default table for the next checks
   }
+  await teacher.evaluate(async (id) => fetch('/api/teacher/classes/' + id, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify({ delete: true }) }), gsTmpClass);
   await teacher.goto(BASE + '/teacher#classes'); await teacher.goto(BASE + '/teacher#grades/' + gsClass); await teacher.waitForSelector('table.gs');
   const gsExamCell = await teacher.inputValue(`tr[data-sid="${gsStudent}"] td.gs-exam input`);
   const gsExpected = Math.round(Number(gsRow.score) / Number(gsRow.max_score) * 10 * 100) / 100;

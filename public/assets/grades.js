@@ -134,9 +134,10 @@ window.GradeSheet = (function () {
       buttons: [{ label: 'Cancel' }, { label: 'Save', primary: true, onClick: async (ov) => {
         readAll(ov);
         const copyTo = $$('[data-copyto]:checked', ov).map((c) => c.value);
-        const r = await api('/teacher/classes/' + d.class.id + '/grades/config', { config: st, copyTo });
+        const copyWhat = ($('input[name=gsCopyWhat]:checked', ov) || {}).value || 'table';
+        const r = await api('/teacher/classes/' + d.class.id + '/grades/config', { config: st, copyTo, copyWhat });
         Object.assign(d, r); d.class.configured = true;
-        toast('Grade sheet saved' + (r.copied ? ' and copied to ' + r.copied + ' other class' + (r.copied === 1 ? '' : 'es') : ''));
+        toast('Grade sheet saved' + (r.copied ? '; ' + (copyWhat === 'all' ? 'the whole setup' : 'the grade table') + ' copied to ' + r.copied + ' other class' + (r.copied === 1 ? '' : 'es') : ''));
         draw(view, d);
       } }],
     });
@@ -178,8 +179,12 @@ window.GradeSheet = (function () {
           <div class="row" style="gap:12px;margin-top:10px"><label class="row small" style="gap:4px;margin:0">INC from <input type="number" id="gsInc" value="${st.incMin}" step="any" style="width:70px"></label>
             <label class="row small" style="gap:4px;margin:0">Failing grade <input type="text" id="gsFail" value="${esc(st.failGrade)}" style="width:60px"></label>
             <label class="row small" style="gap:4px;margin:0">CQI passing score <input type="number" id="gsPass" value="${st.passingPct}" step="any" style="width:60px"> % of the items</label></div></fieldset>
-        ${d.otherClasses.length ? `<fieldset><legend>Also use this setup for</legend><div class="hint" style="margin-top:0">Other sections get the same columns and grade table (their own scores; exam links are set in each class).</div>
+        ${d.otherClasses.length ? `<fieldset><legend>Copy to other classes</legend>
+          <div class="row" style="gap:14px;margin-bottom:6px"><label class="check inline"><input type="radio" name="gsCopyWhat" value="table" checked> <b>Only the equivalent grade table</b> (with INC, failing grade and CQI passing score); their columns and scores stay</label>
+            <label class="check inline"><input type="radio" name="gsCopyWhat" value="all"> <b>Everything</b>: columns and grade table (their typed scores stay; exam links are set in each class)</label></div>
+          <div class="row" style="gap:6px;margin-bottom:4px"><button type="button" class="btn small" id="gsCopyAll">Tick all</button><span class="hint" style="margin:0">Copied when you click Save.</span></div>
           ${d.otherClasses.map((o) => `<label class="check"><input type="checkbox" data-copyto value="${o.id}"> ${esc(o.name)}${o.section ? ' — ' + esc(o.section) : ''}</label>`).join('')}</fieldset>` : ''}`;
+      if ($('#gsCopyAll', ov)) $('#gsCopyAll', ov).onclick = () => $$('[data-copyto]', ov).forEach((c) => { c.checked = true; });
       $$('[data-addit]', ov).forEach((b) => b.onclick = () => { readAll(ov); const c = st.categories.find((x) => x.id === b.dataset.addit); const k = c.items.length + 1; c.items.push({ id: tmpId(), code: (c.name.match(/[A-Z]/g) || ['I']).join('').slice(0, 3) + k, co: '', ilo: '', max: 10, examId: null }); render(); });
       $$('[data-delit]', ov).forEach((b) => b.onclick = () => { readAll(ov); st.categories.forEach((c) => { c.items = c.items.filter((it) => it.id !== b.dataset.delit); }); render(); });
       $$('[data-delcat]', ov).forEach((b) => b.onclick = () => { readAll(ov); st.categories = st.categories.filter((c) => c.id !== b.dataset.delcat); render(); });

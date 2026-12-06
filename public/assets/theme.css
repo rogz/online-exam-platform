@@ -294,6 +294,10 @@ table.gs .gs-sum { background: var(--panel-alt); font-weight: 600; }
 table.gs .gs-w { border-right: 2px solid var(--line); }
 table.gs .gs-fin { background: var(--select); font-weight: 700; min-width: 80px; white-space: normal; }
 table.gs td.gs-exam { background: #eef4fb; }
+table.gs td.gs-exam .gs-in { background: transparent; }
+table.gs td.gs-exam.gs-typed, .gs-typed-key { background: #fff4c2; }
+.gs-typed-key { padding: 0 4px; border-radius: 3px; }
+table.gs td.gs-exam.gs-void .gs-in { color: var(--bad, #b42318); }
 .gs-exam-key { background: #eef4fb; padding: 0 4px; border-radius: 3px; }
 table.gs input.gs-in { width: 58px; padding: 3px 4px; text-align: center; font-size: 12.5px; }
 table.gs input.gs-in.bad { border-color: var(--bad); background: var(--bad-bg); }
@@ -303,6 +307,7 @@ table.gs tfoot td, table.gs tfoot th { background: var(--panel-alt); font-weight
 .gs-catbox .gs-items td { padding: 4px 6px; }
 .gs-scale { display: grid; gap: 4px; }
 [data-theme="dark"] table.gs td.gs-exam, [data-theme="dark"] .gs-exam-key { background: #172638; }
+[data-theme="dark"] table.gs td.gs-exam.gs-typed, [data-theme="dark"] .gs-typed-key { background: #3a3214; }
 
 /* Exam editor: security level */
 .seclevels { margin-bottom: 8px; }

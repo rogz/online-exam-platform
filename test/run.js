@@ -916,7 +916,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
     ok(gsCp.grade_config && gsCp.grade_config.categories.length === 2 && gsCp.grade_config.categories[0].items[1].examId === null, 'a copied setup keeps the columns, without the exam link (exams are per class)');
   }
   await teacher.goto(BASE + '/teacher#classes'); await teacher.goto(BASE + '/teacher#grades/' + gsClass); await teacher.waitForSelector('table.gs');
-  const gsExamCell = await teacher.textContent(`tr[data-sid="${gsStudent}"] td.gs-exam`);
+  const gsExamCell = await teacher.inputValue(`tr[data-sid="${gsStudent}"] td.gs-exam input`);
   const gsExpected = Math.round(Number(gsRow.score) / Number(gsRow.max_score) * 10 * 100) / 100;
   ok(Number(gsExamCell) === gsExpected, 'the exam column fills in by itself from the student\'s submitted attempt, scaled to the number of items (' + gsExamCell + ')');
   // type Q1 = 8 and E1 = 90 for that student; Enter moves down; the computed columns update
@@ -934,6 +934,20 @@ fs.mkdirSync(SHOTS, { recursive: true });
   ok((await teacher.textContent('#gsSave')).includes('from 0 to 10') && await teacher.evaluate((sid) => document.querySelector(`tr[data-sid="${sid}"] input[data-item="q1"]`).classList.contains('bad'), gsStudent),
     'a score above the number of items is refused');
   await teacher.fill(`tr[data-sid="${gsStudent}"] input[data-item="q1"]`, '8');
+  // a linked exam column can be typed over (e.g. a special exam): the typed score wins; clearing it brings the exam score back
+  await teacher.waitForFunction(() => document.querySelector('#gsSave').textContent.includes('Saved'));
+  const gsQ2 = `tr[data-sid="${gsStudent}"] input[data-item="q2"]`;
+  await teacher.fill(gsQ2, '7'); await teacher.locator(gsQ2).blur();
+  await teacher.waitForFunction(() => document.querySelector('#gsSave').textContent.includes('Saved'));
+  await teacher.waitForSelector(`tr[data-sid="${gsStudent}"] td.gs-exam.gs-typed`, { timeout: 5000 });
+  const gsOver = Math.round(((8 + 7) / 20 * 100 * 0.05 + 90 / 100 * 100 * 0.95) * 100) / 100;
+  ok(Number(await teacher.textContent(`tr[data-sid="${gsStudent}"] .gs-total`)) === gsOver && (await teacher.getAttribute(`tr[data-sid="${gsStudent}"] td.gs-exam`, 'title')).includes('the exam'),
+    'a score typed over a linked exam column replaces the exam score (marked yellow; the tip shows what the exam gave)');
+  await teacher.fill(gsQ2, ''); await teacher.locator(gsQ2).blur();
+  await teacher.waitForFunction(() => document.querySelector('#gsSave').textContent.includes('Saved'));
+  await teacher.waitForFunction((sel) => !document.querySelector(sel + ' td.gs-exam.gs-typed') && document.querySelector(sel + ' td.gs-exam input').value !== '', `tr[data-sid="${gsStudent}"]`, { timeout: 5000 });
+  ok(Number(await teacher.inputValue(gsQ2)) === gsExpected && Number(await teacher.textContent(`tr[data-sid="${gsStudent}"] .gs-total`)) === gsWant,
+    'clearing the typed score brings the exam score back');
   await shot(teacher, '27-grade-sheet');
   await teacher.click('#gsSetup'); await teacher.waitForSelector('.gs-catbox');
   ok((await teacher.$$eval('.gs-catbox', (b) => b.length)) === 2 && await teacher.isVisible('select[data-f="exam"]'), 'the setup window lists the categories and their items, each with CO, ILO, number of items and where the scores come from');

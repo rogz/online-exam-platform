@@ -27,7 +27,14 @@ window.GradeSheet = (function () {
       return `<tr data-sid="${s.id}"><td class="gs-left gs-no">${i + 1}</td><td class="gs-left gs-id">${esc(s.student_no || '')}</td><td class="gs-left gs-name">${esc(s.name)}</td>${cats.map((c) =>
         c.items.map((it) => {
           const v = (d.scores[s.id] || {})[it.id], src = (d.fromExam[s.id] || {})[it.id];
-          if (it.examId) return `<td class="gs-exam" title="From the exam “${esc(examTitle(it.examId))}”${src === 'voided' ? ' (voided: counts 0)' : ''}">${src ? fmt(v) + (src === 'voided' ? ' <span class="bad-text">✕</span>' : '') : '<span class="muted">—</span>'}</td>`;
+          if (it.examId) {
+            // a linked column: the exam's score, or a score typed here (e.g. a special exam), which wins; clearing it brings the exam's back
+            const ex = ((d.examScores || {})[s.id] || {})[it.id], t = '“' + examTitle(it.examId) + '”';
+            const tip = src === 'typed' ? 'Typed by you' + (typeof ex === 'number' ? ' (the exam ' + t + ' gave ' + fmt(ex) + ')' : '') + '. Clear the box to use the exam score again.'
+              : src === 'voided' ? 'From the exam ' + t + ': voided, counts 0. Type a score to replace it (e.g. a retake on paper).'
+                : src ? 'From the exam ' + t + '. Type a score to replace it.' : 'No attempt in the exam ' + t + '. Type a score (e.g. a special exam).';
+            return `<td class="gs-exam${src === 'typed' ? ' gs-typed' : src === 'voided' ? ' gs-void' : ''}" title="${esc(tip)}"><input class="gs-in" type="number" inputmode="decimal" min="0" max="${it.max}" step="any" data-item="${it.id}" data-linked="1" value="${typeof v === 'number' ? v : ''}" aria-label="${esc(s.name)}: ${esc(it.code)} (${esc(tip)})"></td>`;
+          }
           return `<td><input class="gs-in" type="number" inputmode="decimal" min="0" max="${it.max}" step="any" data-item="${it.id}" value="${typeof v === 'number' ? v : ''}" aria-label="${esc(s.name)}: ${esc(it.code)}"></td>`;
         }).join('') + `<td class="gs-sum" data-ct="${c.id}">${fmt(r.cats[c.id] && r.cats[c.id].has ? r.cats[c.id].total : '')}</td><td class="gs-sum gs-w" data-cw="${c.id}">${fmt(r.cats[c.id] && r.cats[c.id].has ? r.cats[c.id].weighted : '')}</td>`).join('')}
         <td class="gs-fin gs-total">${fmt(r.total)}</td><td class="gs-fin gs-grade">${esc(r.grade || '')}</td><td class="gs-fin gs-prom ${r.promotion === 'FAILED' ? 'bad-text' : r.promotion === 'INC' ? 'warn-text' : ''}">${esc(r.promotion || '')}</td></tr>`;
@@ -44,7 +51,7 @@ window.GradeSheet = (function () {
           ${!items.length ? `<div class="note info">Start with <b>Set up columns</b>: the categories and their weights (e.g. Quizzes 5%, Problem Sets 5%, Case Study 10%, Major Exams 80%), then each quiz, problem set or exam with its CO and ILO codes and number of items. Link a column to an Exam Wizard exam to fill it in automatically; type the others here.</div>` : ''}
           ${wsum !== 100 && items.length ? `<div class="note warn small">The category weights add up to ${fmt(wsum)}%, not 100%.</div>` : ''}
           ${!students.length ? '<div class="note info small">No students in this class yet.</div>' : ''}
-          <div class="row small muted" style="justify-content:space-between;margin-bottom:6px"><span>Type scores in the white boxes; they are saved as you go. <span class="gs-exam-key">Shaded</span> columns come from Exam Wizard exams (best submitted attempt).</span><span id="gsSave"></span></div>
+          <div class="row small muted" style="justify-content:space-between;margin-bottom:6px"><span>Type scores in the white boxes; they are saved as you go. <span class="gs-exam-key">Shaded</span> columns come from Exam Wizard exams (best submitted attempt); you can type over a score there (e.g. a special exam): it turns <span class="gs-typed-key">yellow</span>, and clearing the box brings the exam score back.</span><span id="gsSave"></span></div>
           ${items.length ? `<div class="gs-wrap"><table class="gs">
             <thead>
               <tr><th colspan="3" class="gs-left gs-lab">ASSESSMENT STRATEGIES/TOOLS:</th>${head1}<th class="gs-fin" rowspan="5">TOTAL WEIGHTED POINTS (100%)</th><th class="gs-fin" rowspan="5">EQUIVALENT GRADE</th><th class="gs-fin" rowspan="5">PROMOTION</th></tr>
@@ -78,7 +85,7 @@ window.GradeSheet = (function () {
       saveState('Saving…');
       try {
         const r = await api('/teacher/classes/' + d.class.id + '/grades/scores', { changes });
-        d.result = r.result; d.scores = r.scores; d.fromExam = r.fromExam;
+        d.result = r.result; d.scores = r.scores; d.fromExam = r.fromExam; d.examScores = r.examScores;
         refreshComputed(view, d);
         saveState('✓ Saved');
       } catch (e) { changes.forEach((c) => pending.set(c.studentId + '|' + c.itemId, c)); saveState('Not saved: ' + e.message, true); }

@@ -151,7 +151,9 @@ students. Time zone Asia/Manila. Students often use phones for everything except
   action (`INPUT_NO_HANDS` / `INPUT_HANDS_STILL`, at most 30, never a warning) and shown in Results as "🖐 … to check".
 - **Grade sheet (class record)** per class (Classes → 📊 Grades, `#grades/<classId>`, `public/assets/grades.js`), modelled on
   the owner's Excel class record (MAIN FORMAT): categories with weights; items with code, CO, ILO and number of items;
-  typed scores (`grade_entries`, saved as you type) or scores from a linked exam of the class (best SUBMITTED attempt
+  typed scores (`grade_entries`, saved as you type; a score typed in a **linked** column overrides the exam's, e.g. a
+  special exam: `fromExam` = 'typed', shown yellow, `examScores` keeps the exam's value; clearing it brings it back)
+  or scores from a linked exam of the class (best SUBMITTED attempt
   scaled to the item's number of items; VOIDED counts 0). Category points = total/max×100×weight; total weighted
   points → equivalent grade from a table per class (default 96.72→1.0 … 70→3.0, INC from 65, else 5.0) and
   PASSED/INC/FAILED; CQI block: passing score (70%), no./% passed per item, CO attainment (avg % passed per CO per

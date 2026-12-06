@@ -197,12 +197,13 @@ async function gradeSheet(c) {
   const students = await db.many(
     `SELECT u.id, u.name, u.student_no, u.email FROM enrollments e JOIN users u ON u.id = e.student_id WHERE e.class_id = $1 ORDER BY u.name`, [c.id]);
   const exams = await db.many(`SELECT id, title FROM exams WHERE class_id = $1 AND NOT archived ORDER BY created_at`, [c.id]);
-  const scores = {}, fromExam = {};
-  students.forEach((s) => { scores[s.id] = {}; fromExam[s.id] = {}; });
+  const scores = {}, fromExam = {}, examScores = {};
+  students.forEach((s) => { scores[s.id] = {}; fromExam[s.id] = {}; examScores[s.id] = {}; });
   (await db.many('SELECT student_id, item_id, score FROM grade_entries WHERE class_id = $1', [c.id])).forEach((e) => {
     if (scores[e.student_id] && e.score !== null) scores[e.student_id][e.item_id] = Number(e.score);
   });
-  // linked exams: the student's best submitted attempt, scaled to the item's number of items; a voided attempt counts 0
+  // linked exams: the student's best submitted attempt, scaled to the item's number of items; a voided attempt counts 0.
+  // A score the teacher typed in a linked column (e.g. a special exam for a student who missed it) wins over the exam's.
   const linked = cfg.categories.flatMap((cat) => cat.items.filter((it) => it.examId));
   if (linked.length) {
     const atts = await db.many(`SELECT exam_id, student_id, status, score, max_score FROM attempts WHERE exam_id = ANY($1::uuid[]) AND status IN ('SUBMITTED', 'VOIDED')`,
@@ -212,13 +213,16 @@ async function gradeSheet(c) {
         const mine2 = atts.filter((a) => a.exam_id === it.examId && a.student_id === s.id);
         if (!mine2.length) return;
         const best = Math.max(...mine2.map((a) => (a.status === 'VOIDED' || !(Number(a.max_score) > 0) ? 0 : Number(a.score || 0) / Number(a.max_score))));
-        scores[s.id][it.id] = Math.round(best * it.max * 100) / 100;
+        examScores[s.id][it.id] = Math.round(best * it.max * 100) / 100;
+        if (typeof scores[s.id][it.id] === 'number') return; // typed by the teacher
+        scores[s.id][it.id] = examScores[s.id][it.id];
         fromExam[s.id][it.id] = mine2.every((a) => a.status === 'VOIDED') ? 'voided' : 'exam';
       });
+      students.forEach((s) => { if (typeof scores[s.id][it.id] === 'number' && !fromExam[s.id][it.id]) fromExam[s.id][it.id] = 'typed'; });
     });
   }
   const result = gradesLib.compute(cfg, students, scores);
-  return { config: cfg, students, exams, scores, fromExam, result };
+  return { config: cfg, students, exams, scores, fromExam, examScores, result };
 }
 
 router.get('/classes/:id/grades', async (req, res) => {
@@ -263,7 +267,7 @@ router.post('/classes/:id/grades/scores', async (req, res) => {
     }
   });
   const sheet = await gradeSheet(c);
-  res.json({ ok: true, result: sheet.result, scores: sheet.scores, fromExam: sheet.fromExam });
+  res.json({ ok: true, result: sheet.result, scores: sheet.scores, fromExam: sheet.fromExam, examScores: sheet.examScores });
 });
 
 router.get('/classes/:id/grades.xlsx', async (req, res) => {

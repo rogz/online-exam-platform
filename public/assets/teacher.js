@@ -676,7 +676,8 @@
             <div class="field"><label for="oSets">Papers</label><select id="oSets">
               <option value="0"${!o.paperSets ? ' selected' : ''}>Every student gets a different paper (from the random set and topic picks)</option>
               ${[2, 3, 4, 5, 6, 8, 10].map((n) => `<option value="${n}"${o.paperSets === n ? ' selected' : ''}>${n} sets (Set A${n > 2 ? '–' : ', '}${String.fromCharCode(64 + n)}), given out at random</option>`).join('')}</select>
-              <div class="hint">With sets, every student with Set A has the same paper (questions, order and choice letters), and you get an answer key per set for checking by hand. Each student still has their own code. Students sitting side by side get different sets only by chance, so seat them by set if you like (the class list shows each student's set).</div></div>
+              <div class="hint">With sets, every student with Set A has the same paper (questions, order and choice letters), and you get an answer key per set for checking by hand. Each student still has their own code. Students sitting side by side get different sets only by chance, so seat them by set if you like (the class list shows each student's set).</div>
+              <label class="check"><input type="checkbox" id="oHideSet"${o.paperHideSet ? ' checked' : ''}> Hide the set from students <span class="muted">(not printed on the papers or the class list, not shown when keying in; only you see it, in the Papers panel, the CSV class list and the answer keys)</span></label></div>
             <label class="check"><input type="checkbox" id="oTwoSided"${o.paperTwoSided ? ' checked' : ''}> I'll print on both sides of the paper <span class="muted">(the back of the cover page is left blank, so no question shows before the start)</span></label>
             <label class="check"><input type="checkbox" id="oPhoto"${o.paperPhoto !== false ? ' checked' : ''}> Take a photo of each student when they key in (so no one keys in for someone else)</label>
             <div class="hint">The time window (Opens / Closes) is when keying in is allowed. The time limit and the security settings are not used. With random sets, every student gets a different paper; for an exam shared with other sections, the versions are spread over all of them.</div></div>
@@ -992,7 +993,7 @@
         randomSnapshots: $('#oRandSnap').checked && $('#eFace').value === 'ALWAYS', snapshotsPerHour: $('#oSnapHour').value,
         keepGoingOffline: ($('input[name=eNet]:checked') || {}).value !== 'STRICT', offlineSubmitMinutes: $('#oOfflineMin').value, showRank: $('#oRank').checked,
         offlineMode: ($('input[name=eNet]:checked') || {}).value === 'OFFLINE',
-        paperMode: ($('input[name=eNet]:checked') || {}).value === 'PAPER', paperWorkSpace: $('#oWork').value, paperEssaySpace: $('#oEssay').value, paperPhoto: $('#oPhoto').checked, paperTwoSided: $('#oTwoSided').checked, paperSets: Number($('#oSets').value) || 0,
+        paperMode: ($('input[name=eNet]:checked') || {}).value === 'PAPER', paperWorkSpace: $('#oWork').value, paperEssaySpace: $('#oEssay').value, paperPhoto: $('#oPhoto').checked, paperTwoSided: $('#oTwoSided').checked, paperSets: Number($('#oSets').value) || 0, paperHideSet: $('#oHideSet').checked,
         securityLevel: secLevel, requireSEB: $('#oSEB').checked, requireFullscreen: $('#oFs').checked,
         handsCamera: $('#oHands').checked && $('#eFace').value === 'ALWAYS', faceChecks: $('#oFaceChecks').checked, blockVirtualCamera: $('#oVirt').checked,
         audioClips: $('#oAudio').checked, audioMinutes: $('#oAudioMin').value,

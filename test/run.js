@@ -2233,6 +2233,13 @@ fs.mkdirSync(SHOTS, { recursive: true });
     ok(setLook.cover.includes('SET ' + setLook.set) && setLook.page2.includes('Set ' + setLook.set), 'the paper shows its set on the cover and on every page');
     const sinfo = await get(teacher, '/api/teacher/exams/' + sx.id + '/papers');
     ok(sinfo.group.sets === 3 && sinfo.group.setCounts.reduce((a, c) => a + c.mine, 0) === sp.length && sinfo.students.every((x) => /^[ABC]$/.test(x.set_label)), 'the papers panel shows how many of each set');
+    // hide the set from students: not on the papers or the printed class list; the teacher still sees it
+    await db.query(`UPDATE exams SET options = options || '{"paperHideSet": true}'::jsonb WHERE id = $1`, [sx.id]);
+    const hc = await get(teacher, '/api/teacher/exams/' + sx.id + '/papers/content');
+    const hLook = await teacher.evaluate(async (c) => { const host = document.createElement('div'); document.body.appendChild(host); const pgs = EWPaper.layout(c, c.papers[0], host); host.remove(); return pgs.map((p) => p.textContent).join(' '); }, hc);
+    const hInfo = await get(teacher, '/api/teacher/exams/' + sx.id + '/papers');
+    ok(hc.papers.every((p) => !p.set) && !/\bSET [ABC]\b|Set [ABC]\b/.test(hLook) && hInfo.group.hideSet && hInfo.students.every((x) => /^[ABC]$/.test(x.set_label)) && /Paper code,Set,/.test(await teacher.evaluate(async (id) => (await fetch('/api/teacher/exams/' + id + '/papers.csv')).text(), sx.id)),
+      '"Hide the set": no set on the papers or printed class list; the teacher still sees it in the panel and the CSV');
     await teacher.goto(BASE + '/teacher#results/' + sx.id); await teacher.waitForSelector('#setKeys');
     await shot(teacher, '64-papers-sets');
     await db.query('DELETE FROM exams WHERE id = $1', [sx.id]);

@@ -221,6 +221,9 @@ For departmental exams (several sections of one course, 200+ students): one teac
   (how many of each set). **Answer keys (per set)** prints one sheet per set, numbered as on the papers (MC letter and
   choice, TRUE/FALSE, each blank's answer, points) for checking by hand. Changing the number of sets later only
   affects new papers; existing sets are not remade.
+  Option **Hide the set from students** (`paperHideSet`): the set is left out of everything students see (papers,
+  printed class list, key-in screen), so they can't tell which set a classmate has; the teacher still sees it in the
+  Papers panel, the CSV class list and the answer keys. (The codes are random, so they don't give the set away.)
 - **Key-in** (`/keyin`, `public/keyin.html`, `public/assets/keyin.js`, `src/routes/papers.js`): after writing on paper,
   the student types their code on a laptop (their own while signed in, or a teacher's **key-in station** link that
   needs no sign-in, Results → Papers → *Key-in stations*), sees their name, has a photo taken (option, `paperPhoto`;

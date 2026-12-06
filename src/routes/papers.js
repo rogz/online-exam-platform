@@ -62,7 +62,7 @@ teacher.get('/exams/:id/papers', async (req, res) => {
   const setCounts = await db.many(`SELECT set_label AS label, count(*)::int AS n, count(*) FILTER (WHERE exam_id = $2)::int AS mine
       FROM papers WHERE group_id = $1 AND NOT replaced AND set_label IS NOT NULL GROUP BY set_label ORDER BY set_label`, [exam.groupId, x.id]);
   res.json({ ok: true, exam: { id: x.id, title: x.title, paperMode: exam.options.paperMode, published: x.published, className: x.class_name, section: x.class_section },
-    students, group: { papers: g.papers, sections: g.sections, capacity: Number.isFinite(cap) ? cap : null, shared: !!exam.sharedFrom || g.sections > 1, sets: exam.options.paperSets, setCounts },
+    students, group: { papers: g.papers, sections: g.sections, capacity: Number.isFinite(cap) ? cap : null, shared: !!exam.sharedFrom || g.sections > 1, sets: exam.options.paperSets, hideSet: exam.options.paperHideSet, setCounts },
     links: await db.many('SELECT id, label, created_at, expires_at, revoked, uses FROM keyin_links WHERE exam_id = $1 ORDER BY created_at DESC', [x.id]) });
 });
 
@@ -148,7 +148,7 @@ teacher.get('/exams/:id/papers/content', async (req, res) => {
   const img = (q) => '/api/teacher/exams/' + x.id + '/qimage/' + q.id;
   const questions = {};
   const list = papers.map((p) => ({
-    code: p.code, name: p.name, studentNo: p.student_no || '', set: p.set_label || '',
+    code: p.code, name: p.name, studentNo: p.student_no || '', set: exam.options.paperHideSet ? '' : p.set_label || '',
     items: paperItems(exam, byId, p, img).map((it) => {
       if (!questions[it.id]) questions[it.id] = Object.assign({}, it, { choices: undefined, part: undefined, bonus: undefined });
       return { id: it.id, part: it.part, bonus: it.bonus, choices: it.choices ? it.choices.map((c) => c.key) : undefined };
@@ -302,7 +302,7 @@ keyin.post('/', async (req, res) => {
   if (b.action === 'lookup') {
     // the name on the paper, so the student can confirm it is theirs
     return res.json({ ok: true, name: p.name, studentNo: p.student_no || '', title: x.title, className: x.class_name + (x.class_section ? ' — ' + x.class_section : ''),
-      code: p.code, set: p.set_label || '', done: prior ? { at: prior.submitted_at } : null, photo: exam.options.paperPhoto });
+      code: p.code, set: exam.options.paperHideSet ? '' : p.set_label || '', done: prior ? { at: prior.submitted_at } : null, photo: exam.options.paperPhoto });
   }
   if (prior) throw fail(409, 'DONE', 'The answers of this paper were already keyed in (' + fmtDate(prior.submitted_at, (await getSettings()).timeZone) + '). If this is wrong, ask your teacher.');
   if (b.action === 'open') {

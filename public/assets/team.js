@@ -182,7 +182,7 @@
         : `⚠ ${g.papers} papers but only enough versions for ${g.capacity} without repeating. Some question versions are now given to 2 students (their sets still differ). Add more versions to the bank to avoid this.`;
     if (g.sets) {
       const counts = 'ABCDEFGHIJ'.slice(0, g.sets).split('').map((l) => { const c = g.setCounts.find((x) => x.label === l); return 'Set ' + l + ': ' + (c ? c.mine + (g.shared ? ' here, ' + c.n + ' in all sections' : '') : 0); });
-      capNote = `✓ <b>${g.sets} sets</b> (Set A–${'ABCDEFGHIJ'[g.sets - 1]}), given out at random and evenly${g.shared ? ' over all sections' : ''}: ${counts.join(' · ')}.`;
+      capNote = `✓ <b>${g.sets} sets</b> (Set A–${'ABCDEFGHIJ'[g.sets - 1]}), given out at random and evenly${g.shared ? ' over all sections' : ''}: ${counts.join(' · ')}.${g.hideSet ? ' <b>Hidden from students:</b> the set is not printed on the papers or the class list (it is in the CSV and the answer keys).' : ''}`;
     }
     el.innerHTML = `<div class="hd"><h3>📝 Papers <span class="muted small">(${have.length} of ${s(r.students.length, 'student')} · ${keyed} keyed in)</span></h3></div><div class="bd">
       <p class="small" style="margin-top:0">${capNote}</p>

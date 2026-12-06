@@ -1892,6 +1892,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
     return c.id;
   });
   await teacher.goto(BASE + '/teacher#classes'); await teacher.goto(BASE + '/teacher#exams'); await teacher.waitForSelector('#activeExams .grouprow');
+  await teacher.waitForFunction(() => Array.from(document.querySelectorAll('#activeExams .grouprow b')).some((b) => b.textContent === 'EEE 146'), null, { timeout: 15000 }).catch(() => {});
   const groupNames = await teacher.$$eval('#activeExams .grouprow b', (b) => b.map((x) => x.textContent));
   ok(groupNames.includes('EEE 146') && groupNames.length >= 2, 'the Exams list is grouped by course (' + groupNames.join(', ') + ')');
   await teacher.click('#activeExams .grouprow:has-text("EEE 146") .groupbtn');

@@ -11,6 +11,9 @@ const { redeemCode, grantWith } = require('./codes');
 
 const router = express.Router();
 router.use(auth.requireRole('teacher', 'admin'));
+const team = require('./team');
+router.use(team); // teaching teams and shared exams
+router.use(require('./papers').teacher); // paper exams: papers, codes, class list, key-in stations
 
 const mine = async (table, id, teacherId, what) => {
   if (!isUuid(id)) throw fail(404, 'NOT_FOUND', what + ' not found.');
@@ -155,7 +158,7 @@ async function newJoinCode() {
 }
 
 router.get('/classes', async (req, res) => {
-  res.json({ ok: true, classes: await db.many(
+  res.json({ ok: true, pendingShares: await team.pendingCount(req.user.id), classes: await db.many(
     `SELECT c.*, (SELECT count(*) FROM enrollments e WHERE e.class_id = c.id)::int AS student_count,
             (SELECT count(*) FROM exams x WHERE x.class_id = c.id)::int AS exam_count,
             (SELECT count(*) FROM attempt_snapshots s JOIN attempts a ON a.id = s.attempt_id JOIN exams x ON x.id = a.exam_id WHERE x.class_id = c.id)::int AS snapshot_count
@@ -314,7 +317,8 @@ router.post('/images', express.json({ limit: '4mb' }), async (req, res) => {
 
 router.get('/images/:id', async (req, res) => {
   if (!isUuid(req.params.id)) throw fail(404, 'NOT_FOUND', 'Picture not found.');
-  const img = await db.one('SELECT mime, data FROM images WHERE id = $1 AND teacher_id = $2', [req.params.id, req.user.id]);
+  const img = await db.one(`SELECT mime, data FROM images WHERE id = $1 AND (teacher_id = $2 OR teacher_id IN (
+      SELECT m2.teacher_id FROM team_members m1 JOIN team_members m2 ON m2.team_id = m1.team_id WHERE m1.teacher_id = $2))`, [req.params.id, req.user.id]);
   if (!img) throw fail(404, 'NOT_FOUND', 'Picture not found.');
   res.set('Content-Type', img.mime).set('Cache-Control', 'private, max-age=3600').send(Buffer.from(img.data));
 });
@@ -328,13 +332,23 @@ function questionInput(b) {
     : [];
   const imageUrl = str(b.imageUrl, 2000) || null;
   if (imageUrl && !core.externalImageUrl(imageUrl)) throw fail(400, 'BAD_INPUT', 'The picture link must start with https://');
+  // points per blank: a list, or "2 ; 2 ; 6" in the Points box / CSV column; the question's points are then their sum
+  let blankPoints = null;
+  const bpRaw = Array.isArray(b.blankPoints) ? b.blankPoints : /[;]/.test(String(b.points || '')) ? String(b.points).split(';') : null;
+  if (type === 'FIB' && bpRaw) {
+    const nums = bpRaw.map((x) => Number(String(x).trim().replace(',', '.')));
+    if (nums.length > 1 && nums.some((x) => !(x > 0))) throw fail(400, 'BAD_INPUT', 'Points per blank must be numbers above 0, e.g. 2 ; 2 ; 6');
+    if (nums.length > 1) blankPoints = nums.map((x) => Math.min(1000, Math.round(x * 100) / 100));
+  }
+  const pts = blankPoints ? Math.round(blankPoints.reduce((s, x) => s + x, 0) * 100) / 100 : Number(b.points);
   return {
     code: str(b.code, 60),
     type,
     text: str(b.text, 10000),
     choices,
     answer: type === 'TF' ? (core.parseTF(b.answer) === null ? str(b.answer, 10) : (core.parseTF(b.answer) ? 'TRUE' : 'FALSE')) : str(b.answer, 4000),
-    points: Number(b.points) > 0 ? Math.min(1000, Number(b.points)) : 1,
+    points: pts > 0 ? Math.min(1000, pts) : 1,
+    blankPoints,
     topic: str(b.topic, 120),
     imageId: isUuid(b.imageId) ? b.imageId : null,
     imageUrl: b.imageId ? null : imageUrl,
@@ -360,13 +374,13 @@ async function saveQuestion(teacherId, q, id) {
   if (!q.code) q.code = await nextQuestionCode(teacherId);
   const clash = await db.one('SELECT id FROM questions WHERE teacher_id = $1 AND code = $2', [teacherId, q.code]);
   if (clash && clash.id !== id) throw fail(409, 'DUPLICATE', 'You already have a question with ID "' + q.code + '".');
-  const vals = [q.code, q.type, q.text, JSON.stringify(q.choices), q.answer, q.points, q.topic, q.imageId, q.imageUrl, q.folderId];
+  const vals = [q.code, q.type, q.text, JSON.stringify(q.choices), q.answer, q.points, q.topic, q.imageId, q.imageUrl, q.folderId, q.blankPoints ? JSON.stringify(q.blankPoints) : null];
   if (id) {
-    return db.one(`UPDATE questions SET code=$1, type=$2, text=$3, choices=$4, answer=$5, points=$6, topic=$7, image_id=$8, image_url=$9, folder_id=$10, updated_at=now()
-                    WHERE id = $11 AND teacher_id = $12 RETURNING *`, [...vals, id, teacherId]);
+    return db.one(`UPDATE questions SET code=$1, type=$2, text=$3, choices=$4, answer=$5, points=$6, topic=$7, image_id=$8, image_url=$9, folder_id=$10, blank_points=$11, updated_at=now()
+                    WHERE id = $12 AND teacher_id = $13 RETURNING *`, [...vals, id, teacherId]);
   }
-  return db.one(`INSERT INTO questions (code, type, text, choices, answer, points, topic, image_id, image_url, folder_id, teacher_id)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`, [...vals, teacherId]);
+  return db.one(`INSERT INTO questions (code, type, text, choices, answer, points, topic, image_id, image_url, folder_id, blank_points, teacher_id)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`, [...vals, teacherId]);
 }
 
 const questionOut = (r) => Object.assign(core.questionFromRow(r), { problems: core.validateQuestion(core.questionFromRow(r)), updatedAt: r.updated_at, createdAt: r.created_at, folderId: r.folder_id || null });
@@ -497,7 +511,7 @@ router.post('/questions/import', express.json({ limit: '5mb' }), async (req, res
 router.post('/questions/:id', async (req, res) => {
   const q = await mine('questions', req.params.id, req.user.id, 'Question');
   if (req.body && req.body.delete) {
-    const used = await db.many(`SELECT title FROM exams WHERE teacher_id = $1 AND question_ids @> $2::jsonb`, [req.user.id, JSON.stringify([q.id])]);
+    const used = await db.many(`SELECT title FROM exams WHERE (teacher_id = $1 OR bank_owner = $1) AND question_ids @> $2::jsonb`, [req.user.id, JSON.stringify([q.id])]);
     if (used.length) throw fail(409, 'IN_USE', 'This question is used in: ' + used.map((e) => e.title).join(', ') + '. Remove it from those exams first.');
     await db.query('DELETE FROM questions WHERE id = $1', [q.id]);
     return res.json({ ok: true, deleted: true });
@@ -509,7 +523,7 @@ router.get('/questions/export.csv', async (req, res) => {
   const rows = await db.many('SELECT * FROM questions WHERE teacher_id = $1 ORDER BY code', [req.user.id]);
   const path = await folderPaths(req.user.id);
   const out = [['QuestionID', 'Type', 'Question', 'Choices', 'Answer', 'Points', 'Topic', 'Image', 'Folder']].concat(
-    rows.map((r) => [r.code, r.type, r.text, (r.choices || []).join(' | '), r.answer, r.points, r.topic, r.image_url || (r.image_id ? '(uploaded picture)' : ''), r.folder_id ? path(r.folder_id) : '']));
+    rows.map((r) => [r.code, r.type, r.text, (r.choices || []).join(' | '), r.answer, core.blankPointsOf(r.blank_points) ? core.blankPointsOf(r.blank_points).join(' ; ') : r.points, r.topic, r.image_url || (r.image_id ? '(uploaded picture)' : ''), r.folder_id ? path(r.folder_id) : '']));
   res.set('Content-Type', 'text/csv; charset=utf-8').set('Content-Disposition', 'attachment; filename="question-bank.csv"').send(toCsv(out));
 });
 
@@ -546,7 +560,7 @@ function examInput(b) {
 }
 
 /** Problems that stop an exam from being saved or published. */
-async function examProblems(teacherId, e, forPublish) {
+async function examProblems(teacherId, e, forPublish, bankOwner) {
   const p = [];
   if (!e.title) p.push('enter a title');
   if (!isUuid(e.classId) || !(await db.one('SELECT 1 FROM classes WHERE id = $1 AND teacher_id = $2', [e.classId, teacherId]))) p.push('choose a class');
@@ -556,7 +570,7 @@ async function examProblems(teacherId, e, forPublish) {
   if (e.options.offlineMode && require('../offline').normPassword(e.password).length < 8) {
     p.push('an offline exam needs an exam password of at least 8 letters or numbers (click "Make a strong password")');
   }
-  const qs = e.questionIds.length ? await db.many('SELECT * FROM questions WHERE teacher_id = $1 AND id = ANY($2::uuid[])', [teacherId, e.questionIds]) : [];
+  const qs = e.questionIds.length ? await db.many('SELECT * FROM questions WHERE teacher_id = $1 AND id = ANY($2::uuid[])', [bankOwner || teacherId, e.questionIds]) : [];
   if (qs.length !== e.questionIds.length) p.push('some selected questions no longer exist');
   if (forPublish) {
     if (!qs.length) p.push('select at least one question');
@@ -582,18 +596,21 @@ router.get('/exams', async (req, res) => {
   res.json({ ok: true, exams: await db.many(
     `SELECT x.id, x.title, x.class_id, c.name AS class_name, c.section AS class_section, x.start_at, x.end_at, x.time_limit_min,
             jsonb_array_length(x.question_ids) AS question_count, x.pick_count, x.topic_counts, x.published, x.face_mode, x.display_mode,
-            x.allowed_devices, x.updated_at, x.archived,
+            x.allowed_devices, x.updated_at, x.archived, x.shared_from, x.options->>'paperMode' AS paper_mode,
+            (SELECT u2.name FROM exams s2 JOIN users u2 ON u2.id = s2.teacher_id WHERE s2.id = x.shared_from) AS shared_by,
+            (SELECT count(*) FROM exam_shares sh WHERE sh.source_exam_id = x.id AND sh.status = 'accepted')::int AS shared_count,
             (SELECT count(*) FROM attempts a WHERE a.exam_id = x.id)::int AS attempt_count,
             (SELECT count(*) FROM attempts a WHERE a.exam_id = x.id AND a.status = 'SUBMITTED')::int AS submitted_count,
             (SELECT count(*) FROM attempt_snapshots s JOIN attempts a ON a.id = s.attempt_id WHERE a.exam_id = x.id)::int AS snapshot_count
-       FROM exams x JOIN classes c ON c.id = x.class_id WHERE x.teacher_id = $1 ORDER BY x.created_at DESC`, [req.user.id]) });
+       FROM exams x JOIN classes c ON c.id = x.class_id WHERE x.teacher_id = $1 ORDER BY x.created_at DESC`, [req.user.id]),
+  pendingShares: await team.pendingCount(req.user.id) });
   snapshots.maybeCleanup();
 });
 
 router.get('/exams/:id', async (req, res) => {
   const x = await mine('exams', req.params.id, req.user.id, 'Exam');
   const d = await db.one('SELECT count(*)::int AS n FROM offline_packages WHERE exam_id = $1 AND synced_at IS NULL', [x.id]);
-  res.json({ ok: true, exam: Object.assign(x, { offline_downloads: d.n }) });
+  res.json({ ok: true, exam: Object.assign(x, { offline_downloads: d.n, shared: await team.updateInfo(x) }) });
 });
 router.post('/exams/:id/offline-answers', async (req, res) => {
   const x = await mine('exams', req.params.id, req.user.id, 'Exam');
@@ -663,9 +680,9 @@ router.post('/exams/:id', async (req, res) => {
   }
   if (b.duplicate) {
     const copy = await db.one(`INSERT INTO exams (teacher_id, class_id, title, instructions, question_ids, start_at, end_at, time_limit_min, shuffle_q, shuffle_c, show_score,
-        display_mode, allow_back, question_seconds, pick_count, topic_counts, face_mode, camera_preview, allowed_devices, password, options)
+        display_mode, allow_back, question_seconds, pick_count, topic_counts, face_mode, camera_preview, allowed_devices, password, options, shared_from, bank_owner, shared_version)
       SELECT teacher_id, class_id, title || ' (copy)', instructions, question_ids, start_at, end_at, time_limit_min, shuffle_q, shuffle_c, show_score,
-        display_mode, allow_back, question_seconds, pick_count, topic_counts, face_mode, camera_preview, allowed_devices, password, options
+        display_mode, allow_back, question_seconds, pick_count, topic_counts, face_mode, camera_preview, allowed_devices, password, options, shared_from, bank_owner, shared_version
       FROM exams WHERE id = $1 RETURNING *`, [x.id]);
     return res.json({ ok: true, exam: copy });
   }
@@ -680,7 +697,7 @@ router.post('/exams/:id', async (req, res) => {
       pickCount: x.pick_count, topicCounts: x.topic_counts, options: x.options, password: x.password,
       faceMode: x.face_mode, cameraPreview: x.camera_preview, allowedDevices: x.allowed_devices,
     });
-    const p = await examProblems(req.user.id, e, true);
+    const p = await examProblems(req.user.id, e, true, x.bank_owner);
     if (p.length) throw fail(400, 'BAD_INPUT', 'Before publishing, please fix: ' + p.join('; ') + '.');
     const charged = await db.tx(async (t) => {
       const u = (await t.query('SELECT * FROM users WHERE id = $1 FOR UPDATE', [req.user.id])).rows[0];
@@ -698,8 +715,15 @@ router.post('/exams/:id', async (req, res) => {
     });
     return res.json({ ok: true, charged, exam: await db.one('SELECT * FROM exams WHERE id = $1', [x.id]), user: auth.publicUser(await auth.userById(req.user.id)) });
   }
+  if (x.shared_from) {
+    // a shared exam: its questions and settings come from the author's exam ("Use the update" takes new ones);
+    // this teacher sets the class, the opening/closing time, the password and the score release
+    Object.assign(b, { title: x.title, instructions: x.instructions, questionIds: x.question_ids, timeLimitMinutes: x.time_limit_min,
+      shuffleQuestions: x.shuffle_q, shuffleChoices: x.shuffle_c, displayMode: x.display_mode, allowBack: x.allow_back, questionSeconds: x.question_seconds,
+      pickCount: x.pick_count, topicCounts: x.topic_counts, faceMode: x.face_mode, cameraPreview: x.camera_preview, allowedDevices: x.allowed_devices, options: x.options });
+  }
   const e = examInput(b);
-  const p = await examProblems(req.user.id, e, x.published);
+  const p = await examProblems(req.user.id, e, x.published, x.bank_owner);
   if (p.length) throw fail(400, 'BAD_INPUT', 'Please fix: ' + p.join('; ') + '.');
   const row = await db.one(`UPDATE exams SET class_id=$1, title=$2, instructions=$3, question_ids=$4, start_at=$5, end_at=$6, time_limit_min=$7, shuffle_q=$8,
       shuffle_c=$9, show_score=$10, display_mode=$11, allow_back=$12, question_seconds=$13, pick_count=$14, topic_counts=$15, face_mode=$16,
@@ -720,7 +744,9 @@ router.get('/exams/:id/results', async (req, res) => {
             (SELECT count(*) FROM attempt_snapshots s WHERE s.attempt_id = a.id AND s.kind <> 'audio')::int AS pictures,
             (SELECT count(*) FROM violations v WHERE v.attempt_id = a.id AND v.event IN ('TAB_SWITCH', 'LEFT_WINDOW', 'FULLSCREEN_EXIT') AND v.detail LIKE 'Recorded%')::int AS left_count,
             (SELECT count(*) FROM attempt_snapshots s WHERE s.attempt_id = a.id AND s.kind = 'audio')::int AS clips,
-            (SELECT updated_at FROM avatars av WHERE av.user_id = u.id) AS avatar_updated
+            (SELECT updated_at FROM avatars av WHERE av.user_id = u.id) AS avatar_updated,
+            (SELECT code FROM papers p WHERE p.id = a.paper_id) AS paper_code,
+            (SELECT count(*) FROM violations v WHERE v.attempt_id = a.id AND v.event = 'NO_PHOTO')::int AS no_photo
        FROM attempts a JOIN users u ON u.id = a.student_id WHERE a.exam_id = $1 ORDER BY u.name, a.started_at`, [x.id]);
   attempts.forEach((a) => { a.avatarUrl = auth.avatarUrl(a.student_id, a.avatar_updated); });
   const xo = core.examOptions(x.options);
@@ -754,15 +780,16 @@ router.get('/exams/:id/results', async (req, res) => {
     };
   }
   const essays = (await db.one(`SELECT count(*)::int AS n FROM responses r JOIN attempts a ON a.id = r.attempt_id WHERE a.exam_id = $1 AND r.type = 'ESSAY' AND a.status = 'SUBMITTED'`, [x.id])).n;
-  res.json({ ok: true, exam: { id: x.id, title: x.title, published: x.published, showScore: x.show_score, essays }, attempts, notStarted, offline: offlineInfo });
+  res.json({ ok: true, exam: { id: x.id, title: x.title, published: x.published, showScore: x.show_score, essays, paperMode: xo.paperMode }, attempts, notStarted, offline: offlineInfo });
 });
 
 // ───────── Preview: the teacher tries the exam as a student would. Nothing is saved. ─────────
 
 async function previewPool(req) {
-  const x = await mine('exams', req.params.id, req.user.id, 'Exam');
+  const x = await team.canView(req.params.id, req.user.id); // own exam, or one shared with this teacher
+  if (!x) throw fail(404, 'NOT_FOUND', 'Exam not found.');
   const exam = core.examConfig(x);
-  const rows = exam.questionIds.length ? await db.many('SELECT * FROM questions WHERE teacher_id = $1 AND id = ANY($2::uuid[])', [req.user.id, exam.questionIds]) : [];
+  const rows = exam.questionIds.length ? await db.many('SELECT * FROM questions WHERE teacher_id = $1 AND id = ANY($2::uuid[])', [exam.bankOwner, exam.questionIds]) : [];
   const byId = new Map(rows.map((r) => [r.id, core.questionFromRow(r)]));
   return { x, exam, pool: core.applyPoints(exam, exam.questionIds.map((id) => byId.get(id)).filter(Boolean)) };
 }

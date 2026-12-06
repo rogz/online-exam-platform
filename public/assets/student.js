@@ -73,7 +73,7 @@
       const items = data.exams.filter((x) => x.state === state);
       if (!items.length) return '';
       return `<section class="group"><h2>${label}</h2>${items.map((x) => `<button type="button" class="item${x.id === selected ? ' on' : ''}" data-id="${esc(x.id)}">
-        <div><b>${esc(x.title)}</b>${x.offline ? ' <span class="offtag">📥 Offline exam</span>' : ''}<span>${esc(x.className)}</span><span>${esc(subline(x))}</span></div>${mark(x)}</button>`).join('')}</section>`;
+        <div><b>${esc(x.title)}</b>${x.offline ? ' <span class="offtag">📥 Offline exam</span>' : ''}${x.paper ? ' <span class="offtag">📝 Paper exam</span>' : ''}<span>${esc(x.className)}</span><span>${esc(subline(x))}</span></div>${mark(x)}</button>`).join('')}</section>`;
     }).join('') || '<div class="empty">No exams yet. Your teachers\' exams will appear here when they are published.</div>';
     el.querySelectorAll('.item').forEach((b) => b.addEventListener('click', () => {
       selected = b.dataset.id;
@@ -107,6 +107,7 @@
       : ['nav', 'Navigate freely'];
     const tiles = [
       ...(x.offline ? [['download', 'Offline exam']] : []),
+      ...(x.paper ? [['key', 'Paper exam: key in answers']] : []),
       ['lock', 'Secure'],
       ['clock', x.timeLimitMinutes ? minutes(x.timeLimitMinutes) : 'No time limit'],
       [x.faceMode === 'OFF' ? 'nocamera' : 'camera', x.faceMode === 'ALWAYS' ? 'Camera on' : x.faceMode === 'START' ? 'Face check' : 'No camera'],
@@ -217,6 +218,13 @@
     if (!box) return;
     const now = Date.now() + offset;
     const startUrl = '/exam?id=' + encodeURIComponent(x.id);
+    if (x.paper && x.state !== 'completed' && x.state !== 'expired') {
+      // paper exam: answered on the printed paper, then keyed in here (no timer)
+      box.innerHTML = `<p style="margin-top:0"><b>📝 Paper exam.</b> You answer on the printed paper your teacher gives you. When you are done,
+        key in your answers here (or at the key-in laptop in the room): type the <b>code on the first page of your paper</b>. There is no timer.</p>
+        ${x.state === 'upcoming' ? '<p class="muted">Keying in opens ' + esc(App.fmtDate(x.startAt)) + '.</p>' : '<a class="btn primary big" href="/keyin">Key in my answers</a>'}`;
+      return;
+    }
     if (x.state === 'open' || x.state === 'inprogress') {
       const retake = x.attempt && x.attempt.retakeAllowed && x.state === 'open';
       box.innerHTML = `<p style="margin-top:0">${x.state === 'inprogress' ? 'You started this exam. You can go back to it now: your timer kept running.' : retake ? 'Your teacher has allowed you to <b>take this exam again</b>.' : 'This exam is open.'}

@@ -30,7 +30,7 @@ async function loadExam(q, examId, studentId) {
 
 async function loadPool(q, exam) {
   if (!exam.questionIds.length) throw fail(409, 'CONFIG', 'This exam has no questions yet. Please tell your teacher.');
-  const rows = (await q('SELECT * FROM questions WHERE teacher_id = $1 AND id = ANY($2::uuid[])', [exam.teacherId, exam.questionIds])).rows;
+  const rows = (await q('SELECT * FROM questions WHERE teacher_id = $1 AND id = ANY($2::uuid[])', [exam.bankOwner, exam.questionIds])).rows;
   const byId = new Map(rows.map((r) => [r.id, core.questionFromRow(r)]));
   return core.applyPoints(exam, exam.questionIds.map((id) => byId.get(id)).filter(Boolean));
 }
@@ -107,7 +107,7 @@ function resultFor(a, exam) {
  */
 async function questionsOfAttempt(q, exam, a) {
   if (!Array.isArray(a.fixed_question_ids)) return core.attemptQuestions(exam, await loadPool(q, exam), a.id);
-  const rows = (await q('SELECT * FROM questions WHERE teacher_id = $1 AND id = ANY($2::uuid[])', [exam.teacherId, a.fixed_question_ids])).rows;
+  const rows = (await q('SELECT * FROM questions WHERE teacher_id = $1 AND id = ANY($2::uuid[])', [exam.bankOwner, a.fixed_question_ids])).rows;
   const byId = new Map(core.applyPoints(exam, rows.map(core.questionFromRow)).map((x) => [x.id, x]));
   return a.fixed_question_ids.map((id) => byId.get(id)).filter(Boolean);
 }
@@ -256,6 +256,7 @@ const actions = {
       const x = await loadExam(q, b.examId, req.user.id);
       const exam = core.examConfig(x);
       const opts = exam.options;
+      if (opts.paperMode) throw fail(409, 'PAPER_EXAM', 'This is a paper exam: answer on your printed paper, then key in your answers on the Key in page (/keyin).');
       const pool = await loadPool(q, exam);
       // Strict exams: only in Safe Exam Browser (the exam page set a signed cookie when SEB opened it)
       const sebLevel = seb.fromCookie(req, exam.id);

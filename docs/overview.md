@@ -185,6 +185,40 @@ students. Time zone Asia/Manila. Students often use phones for everything except
   manual as an e-book: `public/manual/exam-wizard-teachers-manual.pdf` (cover, contents with page numbers, bookmarks; built
   from the page with Chromium's PDF printing; rebuild it when the page changes).
 
+### Teaching teams, shared exams and paper exams (December 2026)
+For departmental exams (several sections of one course, 200+ students): one teacher makes the exam, the others print it.
+- **Points per blank** (FIB with several blanks): optional, e.g. 2, 2 and 6 (`questions.blank_points`; editor: a pts box
+  per blank, the question's points become their total; CSV `Points` = `2 ; 2 ; 6`). Empty = equal shares. Grading adds
+  the points of the correct blanks; the exam screen and papers show the points of each answer line.
+- **Teams** (`👥 Team` page, `src/routes/team.js`, `public/assets/team.js`): a teacher makes a team and adds other
+  teachers by email (they get an email). Teammates can share exams with each other.
+- **Sharing an exam** (exam editor → *Share with my team*): only the author's own exams can be shared. The other teacher
+  gets it in their **inbox** (a number on the Team link, plus an email) and can preview, **Accept** (choose their
+  class(es)) or **Decline**. Accepting makes a **linked copy** (`exams.shared_from`, `bank_owner`, `shared_version`) in
+  their class, unpublished: the questions, title, options and random picks stay the author's (questions are read from
+  the author's bank); the receiver sets only class, open/close times, password and *show score*. When the author
+  changes the exam, the copy shows *Updated by the author* and **Take the update**. The author's Team page lists who
+  accepted, with students, submissions and average. An author can't delete a question that a shared exam uses.
+- **Paper exams** (exam editor → *Internet at the exam place* → *Paper*; `options.paperMode`): each student gets a printed
+  paper with a **code** (XXXX-XXXX, no look-alike letters; `papers` table). Results → **Papers**: *Make papers* deals one
+  paper per student; across all sections of a shared exam the least-used question versions go first and no two
+  students get the same set (`core.dealPaper`), and the panel says how many papers can be made without repeats.
+  *Download all papers* gives a zip with one PDF per student named `Name - CODE.pdf` (`public/assets/paper.js` draws
+  the pages in the browser: page → picture → PDF, no server work); also *Print all*, the **class list with codes**
+  (print or CSV), one PDF per student and *New paper* (not after keying in).
+- **The paper** is **long bond paper, 8.5 × 13 in**. Page 1 is a cover with only the name, ID number, course, code,
+  instructions, the score box, a receipt line and *Do not turn this page until your teacher says to start*: no
+  question shows on it. The questions start on page 2; every page has the name, ID and code at the top and
+  *Page n of N* + signature at the bottom. Objective items have an answer line on the left; problems have one answer
+  line per blank (label, unit, points) and a *Solution* box (none / quarter / half / full page); essays get ruled lines.
+  Option *I'll print on both sides* (`paperTwoSided`) leaves the back of the cover blank so no question shows through.
+- **Key-in** (`/keyin`, `public/keyin.html`, `public/assets/keyin.js`, `src/routes/papers.js`): after writing on paper,
+  the student types their code on a laptop (their own while signed in, or a teacher's **key-in station** link that
+  needs no sign-in, Results → Papers → *Key-in stations*), sees their name, has a photo taken (option, `paperPhoto`;
+  no camera = flagged *No photo*), keys in the answers (no timer, no integrity checks, like voting), reviews and submits,
+  and gets a receipt code to write on the paper. Only once per paper (unless *Allow retake*), only in the exam's
+  open/close window, only for the station's section; wrong codes are rate-limited. Paper exams can't be started online.
+
 ### Exam integrity (exam screen, `public/exam/`)
 - **Leaving the exam** (tab switch, minimize, Alt+Tab, clicking another app): voids at once, or after
   On tablets and phones, typing or tapping on the exam page proves the student is there: the page may report "no
@@ -298,6 +332,10 @@ students. Time zone Asia/Manila. Students often use phones for everything except
   per internet address per hour (a class at school shares one address). Chosen over Google reCAPTCHA / Turnstile: works
   on slow connections, no picture puzzles, nothing about students sent to another company. If bots get through anyway:
   raise the puzzle size or add Cloudflare Turnstile.
+
+- Paper exams are drawn in the teacher's browser (not on the server): no PDF library or server CPU on the shared
+  server, and pictures/math look exactly like on screen. Long bond paper (8.5 × 13 in) because that is what the
+  school uses. Shared exams stay linked to the author (not copied) so all sections get the same exam and updates.
 
 ## Open ideas (not built)
 - Faster phone checks (every 0.5 s) on fast computers.

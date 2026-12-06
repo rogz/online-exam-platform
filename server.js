@@ -58,6 +58,7 @@ function createApp() {
   api.use('/admin', require('./src/routes/admin'));
   api.use('/teacher', require('./src/routes/teacher'));
   api.use('/student', require('./src/routes/student'));
+  api.use('/keyin', require('./src/routes/papers').keyin); // paper exams: students key in their answers (station link or own account)
   api.use('/collect', require('./src/routes/collect')); // QR hand-in: signed-in teachers, or helpers with a collector link
   api.use((req, res, next) => next(new HttpError(404, 'NOT_FOUND', 'Not found.')));
   app.use('/api', api);
@@ -87,6 +88,7 @@ function createApp() {
   app.get('/student', page('student.html'));
   app.get('/teacher', page('teacher.html'));
   app.get('/admin', page('admin.html'));
+  app.get('/keyin', page('keyin.html'));
   // Strict exams: opened in Safe Exam Browser, the exam page remembers it (a signed cookie for that exam; no database)
   const seb = require('./src/seb');
   app.get('/exam', (req, res, next) => { if (/^[0-9a-f-]{36}$/i.test(String(req.query.id || ''))) seb.rememberPage(req, res, String(req.query.id).toLowerCase()); next(); },

@@ -240,6 +240,10 @@
       if (onInput) inp.addEventListener('input', () => onInput(inputs.map((x) => x.value)));
       inputs.push(inp);
       const u = document.createElement('span'); u.className = 'bl-unit'; setText(u, ln.unit || '');
+      if (o.points && o.points[i] !== undefined) { // points per blank (when they are not equal)
+        const pt = document.createElement('span'); pt.className = 'bl-pts'; pt.textContent = '(' + o.points[i] + (o.points[i] === 1 ? ' pt)' : ' pts)');
+        u.append(u.textContent ? ' ' : '', pt);
+      }
       row.append(tag, lab, inp, u); // every line has all four parts (even empty), so the boxes line up
       box.appendChild(row);
     });

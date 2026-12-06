@@ -2029,6 +2029,183 @@ fs.mkdirSync(SHOTS, { recursive: true });
   ok((await dbOne(`SELECT role FROM users WHERE email = 'maria@school.edu'`)).role === 'teacher', 'back to teacher');
 
   // ── Admin deletes users ──
+  // ── Teaching teams, shared exams, paper exams (printed papers + key-in), points per blank ──
+  {
+    const post = (p, u, b) => p.evaluate(async ([u, b]) => (await fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify(b) })).json(), [u, b]);
+    const get = (p, u) => p.evaluate(async (u) => (await fetch(u)).json(), u);
+    // a second teacher (another section) and her student
+    const ana = await newUser();
+    await ana.goto(BASE + '/#signup'); await ana.check('input[value=teacher]');
+    await ana.fill('#upName', 'Ana Reyes'); await ana.fill('#upEmail', 'ana@school.edu'); await ana.fill('#upPass', 'teacher-pass-3');
+    await ana.click('#signUp button[type=submit]'); await ana.waitForURL(/\/teacher/);
+    await db.query(`UPDATE users SET teacher_until = now() + interval '30 days' WHERE email = 'ana@school.edu'`);
+    const anaCls = (await post(ana, '/api/teacher/classes', { name: 'EEE 130', section: 'B' })).class;
+    const mariaCls = (await post(teacher, '/api/teacher/classes', { name: 'EEE 130', section: 'A' })).class;
+    const rosa = await newUser();
+    await rosa.goto(BASE + '/#signup');
+    await rosa.fill('#upName', 'Rosa Lim'); await rosa.fill('#upEmail', 'rosa@student.edu'); await rosa.fill('#upPass', 'student-pass-4'); await rosa.fill('#upStudentNo', '2024-0777');
+    await rosa.click('#signUp button[type=submit]'); await rosa.waitForURL(/\/student/);
+    ok(!(await post(rosa, '/api/student/join', { code: anaCls.join_code })).error && !(await post(student, '/api/student/join', { code: mariaCls.join_code })).error, 'students join the two sections');
+
+    // a team: Maria adds Ana
+    const team = (await post(teacher, '/api/teacher/teams', { name: 'EEE 130 — 1st sem' })).team;
+    ok((await post(teacher, '/api/teacher/teams/' + team.id, { addEmail: 'nobody@school.edu' })).error.includes('No teacher account'), 'adding an unknown email to a team is refused');
+    ok((await post(teacher, '/api/teacher/teams/' + team.id, { addEmail: 'ANA@school.edu' })).added === 'Ana Reyes', 'Maria adds Ana to the team');
+    ok(outbox.some((m) => m.to === 'ana@school.edu' && /teaching team/.test(m.subject)), 'Ana is emailed that she was added');
+
+    // questions: 6 versions of a 3-blank problem with points 2 ; 2 ; 6, and 3 true/false
+    const rows = [['QuestionID', 'Type', 'Question', 'Answer', 'Points', 'Topic', 'Folder']];
+    for (let v = 1; v <= 6; v++) {
+      const R = 10 * v, tau = 200 / R; // L = 0.2 H, V = 100 V
+      rows.push(['RL-' + v, 'FIB', 'A series RL circuit with $R = ' + R + '\\ \\Omega$ and $L = 0.2$ H has 100 V applied at t = 0. Find (a) the time constant $\\tau$ = ____ ms; (b) the final current I = ____ A; (c) the energy stored W = ____ J.',
+        tau.toFixed(3) + ' ± 1% ; ' + (100 / R).toFixed(3) + ' ± 1% ; ' + (0.1 * (100 / R) ** 2).toFixed(4) + ' ± 1%', '2 ; 2 ; 6', 'Problem 1', 'Paper test']);
+    }
+    ['An inductor opposes a change in current.', 'A capacitor blocks DC in steady state.', 'The time constant of an RC circuit is R/C.'].forEach((t, i) => rows.push(['OBJ-' + (i + 1), 'TF', t, i < 2 ? 'TRUE' : 'FALSE', '1', 'Objective', 'Paper test']));
+    const imp = await post(teacher, '/api/teacher/questions/import', { csv: toCsv(rows) });
+    ok(imp.created === 9 && !imp.errors.length, 'CSV import with "2 ; 2 ; 6" in Points: ' + JSON.stringify(imp.errors));
+    const rl1 = await dbOne(`SELECT id, points, blank_points FROM questions WHERE code = 'RL-1'`);
+    ok(rl1.points === 10 && JSON.stringify(rl1.blank_points) === '[2,2,6]', 'points per blank are saved and the question is worth their total (10)');
+    const csvOut = await teacher.evaluate(async () => (await fetch('/api/teacher/questions/export.csv')).text());
+    ok(csvOut.includes('2 ; 2 ; 6'), 'the exported CSV keeps the points per blank');
+    const qids = (await db.many(`SELECT id FROM questions WHERE code LIKE 'RL-%' OR code LIKE 'OBJ-%' ORDER BY code`)).map((r) => r.id);
+    const px = (await post(teacher, '/api/teacher/exams', { classId: mariaCls.id, title: 'EEE 130 Exam 2', questionIds: qids, instructions: '- Use black or blue ink.\n- Box your final answers.',
+      topicCounts: [{ topic: 'Objective', count: 3 }, { topic: 'Problem 1', count: 1 }], shuffleQuestions: true, shuffleChoices: true, showScore: true,
+      startAt: new Date(Date.now() - 3600e3).toISOString(), endAt: new Date(Date.now() + 86400e3).toISOString(),
+      options: { paperMode: true, paperWorkSpace: 'quarter', parts: [{ title: 'Part I – Objective', types: ['TF'] }, { title: 'Part II – Problem solving', types: ['FIB'] }] } })).exam;
+    ok(px && px.options.paperMode, 'a paper exam is created');
+    ok((await post(teacher, '/api/teacher/exams/' + px.id, { publish: true })).exam.published, 'and published');
+
+    // Maria shares it; Ana sees it waiting and accepts it into her class
+    const shared = await post(teacher, '/api/teacher/exams/' + px.id + '/share', { to: [(await dbOne(`SELECT id FROM users WHERE email = 'ana@school.edu'`)).id], message: 'Exam 2 for all sections' });
+    ok(shared.sent === 1 && outbox.some((m) => m.to === 'ana@school.edu' && /shared the exam/.test(m.subject)), 'Maria shares the exam with Ana (Ana is emailed)');
+    await ana.goto(BASE + '/teacher#team'); await ana.waitForSelector('[data-accept]');
+    ok((await ana.textContent('.sidenav a[data-view=team] .navbadge')) === '1', 'Ana\'s menu shows 1 shared exam waiting');
+    await shot(ana, '60-team-inbox');
+    await ana.click('[data-accept]'); await ana.waitForSelector('.dialog [data-cls]');
+    await ana.click('.dialog .btn.primary'); await ana.waitForURL(/#exam\//);
+    await ana.waitForSelector('#pubBtn');
+    ok((await ana.textContent('.note.info')).includes('Shared by Maria Santos'), 'the accepted exam opens as "Shared by Maria", as a draft');
+    const anaX = ana.url().split('#exam/')[1];
+    const copyRow = await dbOne('SELECT * FROM exams WHERE id = $1', [anaX]);
+    ok(copyRow.shared_from === px.id && copyRow.class_id === anaCls.id && !copyRow.published && copyRow.title === 'EEE 130 Exam 2', 'a linked copy in Ana\'s class (unpublished)');
+    await shot(ana, '61-shared-exam');
+    await ana.click('#pubBtn'); await ana.waitForSelector('#unpubBtn');
+    ok((await dbOne('SELECT published FROM exams WHERE id = $1', [anaX])).published, 'Ana publishes it in her class');
+    const forged = await post(ana, '/api/teacher/exams/' + anaX, { classId: anaCls.id, title: 'Changed', questionIds: [], startAt: null, endAt: null, options: {} });
+    ok(forged.exam && forged.exam.title === 'EEE 130 Exam 2' && forged.exam.question_ids.length === qids.length, 'Ana can\'t change the questions or title of the shared exam (only class, times, password)');
+    const sentList = (await get(teacher, '/api/teacher/team')).sent;
+    ok(sentList.length === 1 && sentList[0].status === 'accepted' && sentList[0].class_section === 'B', 'Maria sees that Ana accepted it, in section B');
+
+    // papers: dealt across both sections, so no student shares a problem version
+    const mk1 = await post(teacher, '/api/teacher/exams/' + px.id + '/papers', { make: true });
+    const mk2 = await post(ana, '/api/teacher/exams/' + anaX + '/papers', { make: true });
+    ok(mk1.made >= 1 && mk2.made === 1, 'papers made in both sections (' + mk1.made + ' + ' + mk2.made + ')');
+    const papers = await db.many(`SELECT p.*, u.email FROM papers p JOIN users u ON u.id = p.student_id WHERE p.group_id = $1`, [px.id]);
+    const probs = papers.map((p) => p.question_ids.find((id) => qids.slice(3).includes(id)));
+    ok(papers.length >= 2 && new Set(probs).size === probs.length && papers.every((p) => /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(p.code)), 'every student in both sections got a different version of the problem, and a code like ' + papers[0].code);
+    ok((await post(ana, '/api/teacher/exams/' + anaX + '/papers', { make: true })).made === 0, 'making papers again only adds the missing ones');
+    const pInfo = await get(ana, '/api/teacher/exams/' + anaX + '/papers');
+    ok(pInfo.group.capacity === 6 && pInfo.group.shared, 'the papers panel says how many papers can be made without repeats (6)');
+
+    // Ana downloads the papers (one student: one PDF named with the name and code)
+    await ana.goto(BASE + '/teacher#results/' + anaX); await ana.waitForSelector('#zipPapers:not([disabled])');
+    await shot(ana, '62-papers-panel');
+    const [dl] = await Promise.all([ana.waitForEvent('download', { timeout: 60000 }), ana.click('#zipPapers')]);
+    const rosaPaper = papers.find((p) => p.email === 'rosa@student.edu');
+    const pdfPath = path.join(SHOTS, 'paper.pdf'); await dl.saveAs(pdfPath);
+    const pdf = fs.readFileSync(pdfPath);
+    ok(dl.suggestedFilename() === 'Rosa Lim - ' + rosaPaper.code + '.pdf' && pdf.slice(0, 5).toString() === '%PDF-' && pdf.length > 50000, 'one PDF per student, named "Rosa Lim - ' + rosaPaper.code + '.pdf" (' + Math.round(pdf.length / 1024) + ' KB)');
+    const pages = (pdf.toString('latin1').match(/\/Type \/Page\b/g) || []).length;
+    ok(pages >= 2 && /\/MediaBox \[0 0 612 936\]/.test(pdf.toString('latin1')), 'the PDF has the cover page and the questions, on long bond paper 8.5 × 13 in (' + pages + ' pages)');
+    // a look at the pages (as printed)
+    const look = await ana.evaluate(async (id) => {
+      const c = await (await fetch('/api/teacher/exams/' + id + '/papers/content')).json();
+      const host = document.createElement('div'); host.id = 'paperLook'; host.style.cssText = 'position:absolute;left:0;top:0;z-index:9999;background:#777;padding:10px;display:grid;gap:10px';
+      document.body.appendChild(host);
+      const pgs = EWPaper.layout(c, c.papers[0], host); pgs.forEach((p) => host.appendChild(p));
+      return { pages: pgs.length, cover: pgs[0].textContent, page2: pgs.slice(1).map((p) => p.textContent).join(' '), each: pgs.slice(1).every((p) => p.textContent.includes(c.papers[0].code)), katex: host.querySelectorAll('.katex').length, lines: host.querySelectorAll('.pp-bl .pp-box').length,
+        two: (() => { const h2 = document.createElement('div'); document.body.appendChild(h2); const t = EWPaper.layout(Object.assign({}, c, { exam: Object.assign({}, c.exam, { twoSided: true }) }), c.papers[0], h2); h2.remove(); return { n: t.length, back: t[1].textContent }; })() };
+    }, anaX);
+    await (await ana.$('#paperLook')).screenshot({ path: path.join(SHOTS, '63-paper-pages.png') });
+    ok(look.cover.includes('Rosa Lim') && look.cover.includes('2024-0777') && look.cover.includes(rosaPaper.code) && look.cover.includes('Use black or blue ink'), 'cover page: name, ID number, code, instructions');
+    ok(look.each && look.page2.includes('Rosa Lim') && look.katex > 0 && look.lines === 3 && /\(6 pts\)/.test(look.page2), 'question pages: name and code on each page, math drawn, an answer line per blank with its points');
+    ok(!/inductor|RL circuit/.test(look.cover) && look.cover.includes('Do not turn this page'), 'the cover page shows no question, only "Do not turn this page until your teacher says to start"');
+    ok(look.two.n === look.pages + 1 && /left blank/.test(look.two.back) && !/inductor|RL circuit/.test(look.two.back), 'printing on both sides: the back of the cover is left blank, the questions start on the next sheet');
+    await ana.evaluate(() => document.getElementById('paperLook').remove());
+
+    // key-in station: code → name → (no camera here) → answers → submit
+    const link = (await post(ana, '/api/teacher/exams/' + anaX + '/keyin-links', { hours: 4, label: 'Room 301' })).link;
+    const kiosk = await newUser();
+    await kiosk.goto(BASE + link); await kiosk.waitForSelector('#code');
+    ok((await kiosk.textContent('#screen')).includes('EEE 130 Exam 2'), 'the station shows the exam, no sign-in needed');
+    await kiosk.fill('#code', 'AAAA-AAAA'); await kiosk.click('#codeForm button');
+    await kiosk.waitForSelector('#kerr:not([hidden])');
+    ok((await kiosk.textContent('#kerr')).includes('not found'), 'a wrong code is refused');
+    const juanPaper = papers.find((p) => p.email === 'juan@student.edu');
+    if (juanPaper) {
+      await kiosk.fill('#code', juanPaper.code); await kiosk.click('#codeForm button'); await kiosk.waitForSelector('#kerr:not([hidden])');
+      ok((await kiosk.textContent('#kerr')).includes('another class'), 'a code from another section is refused at this station');
+    }
+    await kiosk.fill('#code', rosaPaper.code.toLowerCase().replace('-', ' ')); await kiosk.click('#codeForm button');
+    await kiosk.waitForSelector('.who');
+    ok((await kiosk.textContent('.who')) === 'Rosa Lim', 'the code shows the student\'s name to confirm (typed in small letters with a space)');
+    await shot(kiosk, '64-keyin-confirm');
+    await kiosk.click('#yes'); await kiosk.waitForSelector('.kq');
+    const keys = await db.many('SELECT id, type, answer FROM questions WHERE id = ANY($1::uuid[])', [rosaPaper.question_ids]);
+    const byId = new Map(keys.map((k) => [k.id, k]));
+    const kqs = await kiosk.$$('.kq');
+    for (const el of kqs) {
+      const k = byId.get(await el.getAttribute('data-id'));
+      if (k.type === 'TF') await (await el.$('input[value=' + k.answer + ']')).check();
+      else {
+        const parts = k.answer.split(';').map((x) => x.trim().split('±')[0].trim());
+        const ins = await el.$$('input.blank');
+        await ins[0].fill(parts[0]); await ins[1].fill('999'); await ins[2].fill(parts[2]); // (b) wrong
+      }
+    }
+    await shot(kiosk, '65-keyin-answers');
+    ok((await kiosk.textContent('.kq .bl-pts')).includes('2 pts'), 'the answer lines show the points per blank');
+    await kiosk.click('#review'); await kiosk.waitForSelector('.review');
+    await kiosk.click('#send'); await kiosk.waitForSelector('.receipt');
+    const att = await dbOne(`SELECT * FROM attempts WHERE paper_id = $1`, [rosaPaper.id]);
+    ok(att.status === 'SUBMITTED' && att.score === 11 && att.max_score === 13 && att.receipt === (await kiosk.textContent('.receipt')).trim(), 'answers keyed in and graded: 3/3 objective + 8/10 on the problem (blank b wrong) = 11/13; receipt shown');
+    ok((await dbOne(`SELECT count(*)::int AS n FROM violations WHERE attempt_id = $1 AND event = 'NO_PHOTO'`, [att.id])).n === 1, 'no camera on this laptop: keyed in anyway, flagged "No photo" for the teacher');
+    await kiosk.click('#next'); await kiosk.waitForSelector('#code');
+    await kiosk.fill('#code', rosaPaper.code); await kiosk.click('#codeForm button'); await kiosk.waitForSelector('#back');
+    ok((await kiosk.textContent('#screen')).includes('Already keyed in'), 'the same code can\'t key in twice');
+    const res = await get(ana, '/api/teacher/exams/' + anaX + '/results');
+    ok(res.attempts.length === 1 && res.attempts[0].paper_code === rosaPaper.code, 'Ana\'s Results show the keyed-in paper; Maria\'s results are separate');
+    ok(!(await get(teacher, '/api/teacher/exams/' + px.id + '/results')).attempts.some((a) => a.paper_id === rosaPaper.id), 'Maria does not see Ana\'s students');
+
+    // a student signed in: only their own paper; no online start for a paper exam
+    const dash = (await get(student, '/api/student/dashboard')).exams.find((e) => e.id === px.id);
+    ok(dash && dash.paper, 'My Exams marks it as a paper exam');
+    const st = await post(student, '/api/attempt', { action: 'start', examId: px.id, env: {} });
+    ok(st.code === 'PAPER_EXAM', 'a paper exam can\'t be started online');
+    const own = await post(student, '/api/keyin', { action: 'lookup', code: rosaPaper.code });
+    ok(own.code === 'NOT_YOURS', 'a signed-in student can\'t use another student\'s code');
+    if (juanPaper) ok((await post(student, '/api/keyin', { action: 'lookup', code: juanPaper.code })).name === 'Juan Dela Cruz', 'a signed-in student finds their own paper');
+
+    // the author changes the exam: Ana sees the update and takes it
+    const pxRow = await dbOne('SELECT * FROM exams WHERE id = $1', [px.id]);
+    await post(teacher, '/api/teacher/exams/' + px.id, { classId: pxRow.class_id, title: 'EEE 130 Exam 2 (final)', questionIds: pxRow.question_ids, topicCounts: pxRow.topic_counts, instructions: pxRow.instructions,
+      startAt: pxRow.start_at, endAt: pxRow.end_at, shuffleQuestions: true, showScore: true, options: pxRow.options });
+    ok((await get(ana, '/api/teacher/exams/' + anaX)).exam.shared.changed, 'Ana sees "Updated by the author"');
+    await post(ana, '/api/teacher/exams/' + anaX + '/take-update', {});
+    ok((await dbOne('SELECT title FROM exams WHERE id = $1', [anaX])).title === 'EEE 130 Exam 2 (final)', 'Ana takes the update');
+    ok((await post(teacher, '/api/teacher/questions/' + rl1.id, { delete: true })).error, 'a question used in a shared exam can\'t be deleted');
+
+    // a lost paper: a new paper with a new code; the old code stops working
+    const rosaId = (await dbOne(`SELECT id FROM users WHERE email = 'rosa@student.edu'`)).id;
+    ok((await post(ana, '/api/teacher/exams/' + anaX + '/papers', { remake: rosaId })).code === 'KEYED', 'a keyed-in paper can\'t be replaced');
+    // clean up so later checks (teacher delete counts) are not affected
+    await db.query('DELETE FROM exams WHERE id = ANY($1::uuid[])', [[px.id, anaX]]);
+    await db.query('DELETE FROM questions WHERE id = ANY($1::uuid[])', [qids]);
+    await db.query('DELETE FROM classes WHERE id = ANY($1::uuid[])', [[mariaCls.id, anaCls.id]]);
+    await db.query('DELETE FROM teams WHERE id = $1', [team.id]);
+    await kiosk.close(); await rosa.close(); await ana.close();
+  }
+
   await admin.goto(BASE + '/admin#teachers');
   await admin.waitForSelector('tr:has-text("pedro@school.edu") [data-delete]');
   await shot(admin, '12b-admin-teachers');

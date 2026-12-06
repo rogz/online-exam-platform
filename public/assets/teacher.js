@@ -7,6 +7,7 @@
   const TYPE = { MC: 'Multiple choice', TF: 'True / False', FIB: 'Fill in the blank', ESSAY: 'Essay' };
   const TYPE_SHORT = { MC: 'MC', TF: 'T/F', FIB: 'Blank', ESSAY: 'Essay' };
   let cache = { classes: null, questions: null, folders: [] };
+  TeamUI.setMe(me.user);
 
   // ───────── header / access ─────────
   function renderMe() {
@@ -40,6 +41,7 @@
         }
       }
       else if (name === 'exams') await viewExams();
+      else if (name === 'team') await TeamUI.viewTeam(view);
       else if (name === 'exam') await viewExamEditor(id);
       else if (name === 'results') await viewResults(id);
       else if (name === 'grades') await window.GradeSheet.show(view, id);
@@ -52,7 +54,14 @@
   }
   window.addEventListener('hashchange', route);
 
-  const getClasses = async (force) => (cache.classes && !force ? cache.classes : (cache.classes = (await api('/teacher/classes')).classes));
+  const getClasses = async (force) => {
+    if (cache.classes && !force) return cache.classes;
+    const r = await api('/teacher/classes');
+    TeamUI.badge(r.pendingShares || 0); // exams shared with me, waiting
+    return (cache.classes = r.classes);
+  };
+  const viewSharedExam = (x, classes) => TeamUI.viewSharedExam(view, x, classes, (u) => { if (u) { me.user = u; renderMe(); } route(); });
+  const shareDialog = (x) => TeamUI.shareDialog(x).catch((e) => toast(e.message, true));
   const getQuestions = async (force) => (cache.questions && !force ? cache.questions : (cache.questions = (await api('/teacher/questions')).questions));
 
   // ───────── Classes ─────────
@@ -297,6 +306,7 @@
       choices: q && q.type === 'MC' ? q.choices.slice() : ['', '', '', ''],
       correct: q && q.type === 'MC' ? Math.max(0, mcIndex(q)) : 0,
       imageId: q ? q.imageId : null, imageUrl: q ? q.imageUrl || '' : '', newImage: null,
+      blankPts: q && q.blankPoints ? q.blankPoints.slice() : [],
     };
     const d = dialog(q ? 'Edit question ' + q.code : 'Add question', `
       <div class="grid3"><div class="field"><label for="qeType">Type</label><select id="qeType">${Object.keys(TYPE).map((t) => `<option value="${t}"${st.type === t ? ' selected' : ''}>${TYPE[t]}</option>`).join('')}</select></div>
@@ -331,6 +341,11 @@
           const body = { type: st.type, text: $('#qeText', ov).value, points: $('#qePoints', ov).value, code: $('#qeCode', ov).value, topic: $('#qeTopic', ov).value,
             choices: st.choices, answer: st.answer, imageId: url && !st.newImage ? null : imageId, imageUrl: url && !st.newImage ? url : null,
             folderId: $('#qeFolder', ov).value || null };
+          if (st.type === 'FIB' && blanksNow() > 1) {
+            const bp = Array.from({ length: blanksNow() }, (_, i) => Number(st.blankPts[i]) || 0);
+            if (bp.some((x) => x > 0) && !bp.every((x) => x > 0)) throw new Error('Give points to every blank, or leave all the points-per-blank boxes empty.');
+            if (bp.every((x) => x > 0)) body.blankPoints = bp;
+          }
           await api(q ? '/teacher/questions/' + q.id : '/teacher/questions', body);
           toast('Question saved'); cache.questions = null; route();
         } },
@@ -360,9 +375,16 @@
         const n = blanksNow();
         if (st.fibParts === undefined) st.fibParts = q && q.type === 'FIB' ? String(q.answer).split(';').map((x) => x.trim()) : [];
         box.innerHTML = `<label>Accepted answers for each blank</label>${Array.from({ length: n }, (_, i) => `<div class="row fibrow" style="gap:6px;align-items:center;margin-bottom:6px">
-            <label for="qeFib${i}" style="margin:0;min-width:64px">Blank ${i + 1}</label><input type="text" id="qeFib${i}" data-fibn="${i}" value="${esc(st.fibParts[i] || '')}" style="flex:1" placeholder="e.g. 120 ± 1% V   or   ohm | ohms"></div>`).join('')}
-          <div class="hint">Each blank is worth an equal share of the points (here ${n} blanks). Within a blank: several accepted answers with |, number ranges like <b>122.5 ± 1%</b>.</div>`;
+            <label for="qeFib${i}" style="margin:0;min-width:64px">Blank ${i + 1}</label><input type="text" id="qeFib${i}" data-fibn="${i}" value="${esc(st.fibParts[i] || '')}" style="flex:1" placeholder="e.g. 120 ± 1% V   or   ohm | ohms">
+            <input type="number" min="0" step="any" data-fibpts="${i}" value="${st.blankPts[i] || ''}" style="width:78px" placeholder="pts" aria-label="Points for blank ${i + 1}" title="Points for this blank (optional)"></div>`).join('')}
+          <div class="hint">Within a blank: several accepted answers with |, number ranges like <b>122.5 ± 1%</b>.<br>
+            <b>Points per blank</b> (optional, e.g. 2, 2 and 6): fill in every box and the question's points become their total. Empty: each blank is worth an equal share (here ${n} blanks).</div>`;
         $$('[data-fibn]', box).forEach((inp) => inp.oninput = () => { st.fibParts[+inp.dataset.fibn] = inp.value; });
+        const sumPts = () => {
+          const v = Array.from({ length: n }, (_, i) => Number(st.blankPts[i]) || 0);
+          if (v.every((x) => x > 0)) $('#qePoints', ov).value = Math.round(v.reduce((s, x) => s + x, 0) * 100) / 100;
+        };
+        $$('[data-fibpts]', box).forEach((inp) => inp.oninput = () => { st.blankPts[+inp.dataset.fibpts] = inp.value; sumPts(); });
       } else if (st.type === 'FIB') {
         box.innerHTML = `<div class="field"><label for="qeFib">Accepted answers</label><input type="text" id="qeFib" value="${esc(q && q.type === 'FIB' ? q.answer : '')}" placeholder="e.g. ohm | ohms | Ω   or   122.5 ± 1% V">
           <div class="hint">Separate several accepted answers with |. Capital letters and extra spaces are ignored.<br>
@@ -456,8 +478,8 @@
         <tr><td><b>Type</b> *</td><td><b>MC</b> multiple choice, <b>TF</b> true/false, <b>FIB</b> fill in the blank, <b>ESSAY</b></td><td>MC</td></tr>
         <tr><td><b>Question</b> *</td><td>The question text. For FIB, type <b>____</b> (4 underscores) where the blank goes. Several blanks are fine. Math between dollar signs: <b>\$V_S\$</b>, <b>\$10^{-3}\$</b>, <b>\$\\Omega\$</b>.</td><td>V = I × ____<br>V = ____ V and I = ____ A</td></tr>
         <tr><td><b>Choices</b></td><td>MC only: the choices separated by <b>|</b> (the key above Enter, with Shift)</td><td>Volt | Ohm | Ampere | Watt</td></tr>
-        <tr><td><b>Answer</b> *</td><td>MC: the <b>letter</b> of the correct choice (A, B, C…)<br>TF: <b>TRUE</b> or <b>FALSE</b><br>FIB: accepted answers separated by <b>|</b> (capital letters don't matter); for numbers a range: <b>122.1-122.9 V</b>, <b>122.5 ± 1%</b>; several blanks: the answers for each blank in order, separated by <b>;</b> (each blank is worth an equal share of the points)<br>ESSAY: optional guide answer for you</td><td>B<br>TRUE<br>R | resistance<br>120 ± 1% ; 5 ± 1%<br>(optional)</td></tr>
-        <tr><td><b>Points</b></td><td>Points for the question. Empty = 1</td><td>2</td></tr>
+        <tr><td><b>Answer</b> *</td><td>MC: the <b>letter</b> of the correct choice (A, B, C…)<br>TF: <b>TRUE</b> or <b>FALSE</b><br>FIB: accepted answers separated by <b>|</b> (capital letters don't matter); for numbers a range: <b>122.1-122.9 V</b>, <b>122.5 ± 1%</b>; several blanks: the answers for each blank in order, separated by <b>;</b> (each blank is worth an equal share of the points, unless Points gives one per blank)<br>ESSAY: optional guide answer for you</td><td>B<br>TRUE<br>R | resistance<br>120 ± 1% ; 5 ± 1%<br>(optional)</td></tr>
+        <tr><td><b>Points</b></td><td>Points for the question. Empty = 1. FIB with several blanks: points per blank separated by <b>;</b></td><td>2<br>2 ; 2 ; 6</td></tr>
         <tr><td><b>Topic</b></td><td>Optional. Used for filtering and for picking random questions per topic</td><td>Circuits</td></tr>
         <tr><td><b>Folder</b></td><td>Optional. Folder path; folders are created if they don't exist</td><td>EEE 150/Midterm</td></tr>
         <tr><td><b>Image</b></td><td>Optional. A picture link starting with https:// (Google Drive links must be shared publicly). Or add pictures later in the question editor.</td><td>https://…</td></tr>
@@ -514,7 +536,7 @@
     const grouped = pref('examsGrouped', true), folded = new Set(pref('examsFolded', []));
     const courseKey = (x) => String(x.class_name || '').toUpperCase().replace(/[\s_-]+/g, '');
     const row = (x) => `<tr data-group="${esc(courseKey(x))}"${grouped && folded.has(courseKey(x)) ? ' hidden' : ''}>
-        <td data-label="Exam"><a href="#exam/${x.id}" class="examname"><b>${esc(x.title)}</b></a>
+        <td data-label="Exam"><a href="#exam/${x.id}" class="examname"><b>${esc(x.title)}</b></a>${x.paper_mode === 'true' ? ' <span class="tag" title="Printed papers; students key in their answers">📝 Paper</span>' : ''}${x.shared_by ? ' <span class="tag" title="Shared with you by ' + esc(x.shared_by) + '">👥 from ' + esc(x.shared_by) + '</span>' : x.shared_count ? ' <span class="tag" title="Accepted by other teachers">👥 shared with ' + x.shared_count + '</span>' : ''}
           <div class="small">${esc(x.class_name)}${x.class_section ? ' <span class="muted">— ' + esc(x.class_section) + '</span>' : ''}</div>
           <div class="small muted">${x.question_count} question${x.question_count === 1 ? '' : 's'}${x.time_limit_min ? ' · ' + x.time_limit_min + ' min' : ''}</div></td>
         <td data-label="When" class="small"><div class="nowrap"><span class="muted">Opens</span> ${esc(App.fmtDate(x.start_at)) || 'now'}</div>
@@ -575,6 +597,7 @@
   async function viewExamEditor(id) {
     const [classes, qs, folders] = await Promise.all([getClasses(true), getQuestions(true), getFolders()]);
     const x = id && id !== 'new' ? (await api('/teacher/exams/' + id)).exam : null;
+    if (x && x.shared_from) return viewSharedExam(x, classes); // shared with me: only the class, times, password and publishing
     if (!classes.filter((c) => !c.archived).length && !x) {
       view.innerHTML = '<div class="note warn">Create a class first: exams are given to a class. <a href="#classes">Go to Classes</a></div>';
       return;
@@ -590,7 +613,7 @@
     const storedTc = x ? x.topic_counts || [] : [];
     let combineParts = storedTc.length ? storedTc.some((t) => t.group) : true;
     const typePick = {}; ((x && x.options && x.options.typePicks) || []).forEach((t) => { typePick[t.type] = t.count; });
-    const net = o.offlineMode ? 'OFFLINE' : o.keepGoingOffline === false ? 'STRICT' : 'ONLINE';
+    const net = o.paperMode ? 'PAPER' : o.offlineMode ? 'OFFLINE' : o.keepGoingOffline === false ? 'STRICT' : 'ONLINE';
     const pr0 = (x && x.options && x.options.pointsRule) || {};
     const pr = { mode: pr0.mode || 'OFF', all: pr0.all || 1, byType: Object.assign({}, pr0.byType), byTopic: Object.assign({}, pr0.byTopic) };
     const TYPE_LONG = { MC: 'Multiple choice', TF: 'True/false', FIB: 'Fill in the blank', ESSAY: 'Essay' };
@@ -603,7 +626,7 @@
     const opt = (val, cur, label) => `<option value="${val}"${val === cur ? ' selected' : ''}>${label}</option>`;
 
     view.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:12px"><h1 style="margin:0">${x ? 'Edit exam' : 'New exam'}</h1>
-      <div class="row">${x ? `<button type="button" class="btn primary" id="previewBtn" title="Save, then try the exam as a student would">👁 Preview</button><button type="button" class="btn" id="copyExamLink" title="Copy the link students open to take this exam (e.g. for Google Classroom)">🔗 Copy link</button><a class="btn" href="#results/${x.id}">Results</a><button type="button" class="btn" id="dupBtn">Duplicate</button><button type="button" class="btn danger" id="delBtn">Delete</button>` : ''}</div></div>
+      <div class="row">${x ? `<button type="button" class="btn primary" id="previewBtn" title="Save, then try the exam as a student would">👁 Preview</button><button type="button" class="btn" id="copyExamLink" title="Copy the link students open to take this exam (e.g. for Google Classroom)">🔗 Copy link</button><a class="btn" href="#results/${x.id}">Results</a><button type="button" class="btn" id="shareBtn" title="Send this exam to other teachers of your team (e.g. the other sections of a departmental exam)">👥 Share with teachers</button><button type="button" class="btn" id="dupBtn">Duplicate</button><button type="button" class="btn danger" id="delBtn">Delete</button>` : ''}</div></div>
       ${x ? `<div class="note ${x.published ? 'ok' : 'info'}" style="margin-bottom:12px">${x.published ? 'Published: students in the class can see this exam.' : 'Draft: students cannot see this exam until you publish it.'}</div>` : ''}
       <div class="editor"><div class="panel"><div class="bd">
         <div class="field"><label for="eClass">Class</label><select id="eClass">${classes.filter((c) => !c.archived || (x && x.class_id === c.id)).map((c) => opt(c.id, v('class_id', ''), esc(c.name + (c.section ? ' — ' + c.section : '')))).join('')}</select></div>
@@ -643,7 +666,16 @@
               <span class="hint">Students download it before, with internet. In the room you give the password. They hand in with a receipt code: online later, or by QR code.</span></span></label>
             <label class="netopt"><input type="radio" name="eNet" value="STRICT"${net === 'STRICT' ? ' checked' : ''}> <span><b>Must stay online</b>
               <span class="hint">Void the exam if a student is offline longer than the reconnect window (Advanced settings).</span></span></label>
+            <label class="netopt"><input type="radio" name="eNet" value="PAPER"${net === 'PAPER' ? ' checked' : ''}> <span><b>📝 Printed papers</b>: pen and paper, then key in the answers
+              <span class="hint">Each student gets their own printed paper with a code (Results → Papers). When done, they key in their answers on a laptop with that code: no timer, no camera checks, just a photo.</span></span></label>
           </div>
+          <div id="paperMore" class="offlinebox"${net === 'PAPER' ? '' : ' hidden'}>
+            <div class="grid2">
+              <div class="field"><label for="oWork">Space under each problem <span class="muted">(questions with 2+ blanks)</span></label><select id="oWork">${opt('none', o.paperWorkSpace || 'half', 'None')}${opt('quarter', o.paperWorkSpace || 'half', 'A quarter page')}${opt('half', o.paperWorkSpace || 'half', 'Half a page')}${opt('full', o.paperWorkSpace || 'half', 'A full page')}</select></div>
+              <div class="field"><label for="oEssay">Lines for each essay</label><select id="oEssay">${opt('quarter', o.paperEssaySpace || 'half', 'A quarter page')}${opt('half', o.paperEssaySpace || 'half', 'Half a page')}${opt('full', o.paperEssaySpace || 'half', 'A full page')}</select></div></div>
+            <label class="check"><input type="checkbox" id="oTwoSided"${o.paperTwoSided ? ' checked' : ''}> I'll print on both sides of the paper <span class="muted">(the back of the cover page is left blank, so no question shows before the start)</span></label>
+            <label class="check"><input type="checkbox" id="oPhoto"${o.paperPhoto !== false ? ' checked' : ''}> Take a photo of each student when they key in (so no one keys in for someone else)</label>
+            <div class="hint">The time window (Opens / Closes) is when keying in is allowed. The time limit and the security settings are not used. With random sets, every student gets a different paper; for an exam shared with other sections, the versions are spread over all of them.</div></div>
           <div id="offlineMore" class="offlinebox"${net === 'OFFLINE' ? '' : ' hidden'}>
             <div class="small">The download is locked with the <b>exam password</b> (under When). Give it in the room when the exam starts.</div>
             <button type="button" class="btn small" id="genPass">🔑 Make a strong password</button> <span class="small" id="passShow"></span>
@@ -867,6 +899,7 @@
       const netNow = ($('input[name=eNet]:checked') || {}).value || 'ONLINE';
       $('#offlineMinRow').hidden = netNow === 'STRICT';
       $('#offlineMore').hidden = netNow !== 'OFFLINE';
+      $('#paperMore').hidden = netNow !== 'PAPER';
       $('#oSnapHour').disabled = $('#eFace').value !== 'ALWAYS' || !$('#oRandSnap').checked;
     }
     ['pSearch', 'pType', 'pTopic', 'pFolder'].forEach((i) => $('#' + i).addEventListener('input', drawPicker));
@@ -955,6 +988,7 @@
         randomSnapshots: $('#oRandSnap').checked && $('#eFace').value === 'ALWAYS', snapshotsPerHour: $('#oSnapHour').value,
         keepGoingOffline: ($('input[name=eNet]:checked') || {}).value !== 'STRICT', offlineSubmitMinutes: $('#oOfflineMin').value, showRank: $('#oRank').checked,
         offlineMode: ($('input[name=eNet]:checked') || {}).value === 'OFFLINE',
+        paperMode: ($('input[name=eNet]:checked') || {}).value === 'PAPER', paperWorkSpace: $('#oWork').value, paperEssaySpace: $('#oEssay').value, paperPhoto: $('#oPhoto').checked, paperTwoSided: $('#oTwoSided').checked,
         securityLevel: secLevel, requireSEB: $('#oSEB').checked, requireFullscreen: $('#oFs').checked,
         handsCamera: $('#oHands').checked && $('#eFace').value === 'ALWAYS', faceChecks: $('#oFaceChecks').checked, blockVirtualCamera: $('#oVirt').checked,
         audioClips: $('#oAudio').checked, audioMinutes: $('#oAudioMin').value,
@@ -989,6 +1023,7 @@
     const unpub = $('#unpubBtn');
     if (unpub) unpub.onclick = async () => { await api('/teacher/exams/' + x.id, { publish: false }); toast('Unpublished: students no longer see it.'); route(); };
     if (x) {
+      $('#shareBtn').onclick = async () => { try { await save(); } catch (err) { toast(err.message, true); return; } shareDialog(x); };
       $('#dupBtn').onclick = async () => { const r = await api('/teacher/exams/' + x.id, { duplicate: true }); toast('Copy created as a draft'); location.hash = '#exam/' + r.exam.id; };
       $('#delBtn').onclick = async () => {
         if (!(await App.confirmBox('Delete exam?', 'Delete "' + x.title + '"? All of its results are deleted too. This cannot be undone.', 'Delete exam', true))) return;
@@ -1024,6 +1059,7 @@
         <div class="stat"><b>${r.notStarted.length}</b><span>Not started</span></div>
         <div class="stat"><b>${sub.reduce((s, a) => s + (a.pending_essays || 0), 0)}</b><span>Essays to grade</span></div>${sub.some((a) => a.to_check) ? `<div class="stat"><b>${sub.reduce((s, a) => s + (a.to_check || 0), 0)}</b><span>Answers to check</span></div>` : ''}</div>
       ${r.offline ? offlinePanel(r.offline, id) : ''}
+      ${r.exam.paperMode ? '<div class="panel" id="papersPanel" style="margin-bottom:16px"><div class="bd">Loading papers…</div></div>' : ''}
       <div class="panel"><div class="hd"><h3>Attempts <span class="muted small">(${r.attempts.length})</span></h3>
         ${r.attempts.length > 1 ? `<div class="toolbar">${r.attempts.length > 5 ? `<input type="search" id="aFind" placeholder="Find a student…" aria-label="Find a student" style="width:200px">
           <select id="aStatus" aria-label="Show"><option value="">All</option><option value="SUBMITTED">Submitted</option><option value="VOIDED">Voided</option><option value="IN_PROGRESS">In progress</option><option value="EXPIRED">Not submitted</option></select>` : ''}
@@ -1040,7 +1076,7 @@
         const startMs = new Date(a.started_at).getTime(), endMs = a.submitted_at ? new Date(a.submitted_at).getTime() : '';
         return `<tr data-status="${esc(a.status)}" data-name="${esc(a.student_name.toLowerCase())}" data-start="${startMs}" data-end="${endMs}" data-dur="${endMs ? endMs - startMs : ''}" data-score="${a.percent === null || a.percent === undefined ? '' : a.percent}" data-find="${esc((a.student_name + ' ' + (a.student_no || '') + ' ' + (a.student_email || '')).toLowerCase())}">
         <td data-label="Student"><span class="person">${App.avatarHtml({ name: a.student_name, avatarUrl: a.avatarUrl }, 32)}<span><b>${esc(a.student_name)}</b><div class="small muted">${esc(a.student_no || a.student_email)}</div></span></span></td>
-        <td data-label="Result">${STATUS_TAG[a.status] || esc(a.status)}${a.offline ? ' <span class="tag grey" title="Taken without internet from the downloaded copy">Offline</span>' : ''}${a.is_retake ? ' <span class="tag grey">Retake</span>' : ''}${a.late ? ' <span class="tag warn">Late</span>' : ''}
+        <td data-label="Result">${STATUS_TAG[a.status] || esc(a.status)}${a.offline ? ' <span class="tag grey" title="Taken without internet from the downloaded copy">Offline</span>' : ''}${a.paper_code ? ' <span class="tag grey" title="Keyed in from the printed paper with this code">📝 ' + esc(a.paper_code) + '</span>' : ''}${a.no_photo ? ' <span class="tag warn" title="No photo was taken when keying in (camera not available)">No photo</span>' : ''}${a.is_retake ? ' <span class="tag grey">Retake</span>' : ''}${a.late ? ' <span class="tag warn">Late</span>' : ''}
           ${a.score !== null ? '<div class="score">' + a.score + ' / ' + a.max_score + ' <span class="muted">(' + a.percent + '%)</span></div>' : ''}${a.score !== null && a.part_scores ? '<div class="small muted partscores">' + a.part_scores.filter((p) => p.max > 0).map((p) => `<span title="${esc(p.title)}">${esc(partShort(p.title))}: ${p.bonus ? '+' + p.score + ' bonus' : p.score + '/' + p.max}${p.toGrade ? '*' : ''}</span>`).join(' · ') + '</div>' : ''}${a.pending_essays ? '<div class="small" style="color:var(--warn)">' + a.pending_essays + ' to grade</div>' : ''}${a.to_check ? '<div class="small" style="color:var(--warn)" title="Close spelling, a number just outside the range, or a different unit: open Answers to decide">⚠ ' + a.to_check + ' to check</div>' : ''}</td>
         <td data-label="Time" class="small"><div class="nowrap">${esc(App.fmtDate(a.started_at))}</div>${a.submitted_at ? '<div class="muted nowrap">→ ' + esc(endText) + ' · ' + mins + ' min</div>' : ''}</td>
         <td data-label="Notes" class="small">${shortReason ? '<div class="bad-text" title="' + esc(reason) + '">' + esc(shortReason) + '</div>' : ''}${a.focus_warnings ? '<div>' + a.focus_warnings + ' tab warning' + (a.focus_warnings === 1 ? '' : 's') + '</div>' : ''}${a.left_count ? '<div class="leftcount" title="Switching tabs or apps was allowed in this exam. See Answers → Events for each time.">↗ Left the exam page ' + a.left_count + '×</div>' : ''}${a.warnings ? '<div>' + a.warnings + ' camera warning' + (a.warnings === 1 ? '' : 's') + '</div>' : ''}${a.hand_checks ? '<div class="bad-text" title="Keys or clicks while no hands were moving on camera: someone else may have been controlling the computer. See Answers → Events.">🖐 ' + a.hand_checks + ' to check (typing, hands not moving)</div>' : ''}${a.seb_note ? '<div title="' + esc(a.seb_note) + '">🔒 ' + (a.seb_note.includes('verified (') ? 'Safe Exam Browser ✓' : 'Safe Exam Browser (not verified)') + '</div>' : ''}${a.reconnects ? '<div>' + a.reconnects + ' reconnect' + (a.reconnects === 1 ? '' : 's') + '</div>' : ''}${Number(a.offline_ms) >= 60000 ? '<div title="The internet was down; the exam page stayed open and kept checking">📶 Offline ' + Math.round(a.offline_ms / 60000) + ' min</div>' : ''}${Array.isArray(a.review) && a.review.length ? '<div style="color:var(--bad)" title="' + esc(a.review.join('\n')) + '">⚠ Check: ' + esc(a.review[0]) + (a.review.length > 1 ? ' (+' + (a.review.length - 1) + ' more)' : '') + '</div>' : ''}${a.receipt ? '<div class="muted">Receipt ' + esc(a.receipt) + '</div>' : ''}${a.page_errors ? '<div style="color:var(--warn)" title="The exam page had an unexpected problem; see Answers → Events (PAGE_ERROR)">⚠ Page problem (' + a.page_errors + ')</div>' : ''}${a.sent_late ? '<div style="color:var(--warn)" title="Finished while offline; the answers were sent when the internet came back. See Answers → Events.">⏳ Sent after the internet came back</div>' : ''}<div class="muted">${esc(a.device || '')}</div></td>
@@ -1070,6 +1106,7 @@
       dialog('Release scores now?', `<p style="margin-top:0">${left} essay${left === 1 ? ' is' : 's are'} not graded yet. Until you grade ${left === 1 ? 'it' : 'them'}, those students see a score without the essay points, marked "to be graded".</p>`,
         { buttons: [{ label: 'Cancel' }, { label: 'Release now', primary: true, onClick: go }] });
     };
+    if ($('#papersPanel')) TeamUI.papersPanel($('#papersPanel'), id).catch((e) => { $('#papersPanel').innerHTML = '<div class="bd note bad">' + esc(e.message) + '</div>'; });
     if ($('#essayUpload')) $('#essayUpload').onchange = async (e) => {
       const f = e.target.files[0]; e.target.value = ''; if (!f) return;
       essayUploadDialog(id, await f.text());

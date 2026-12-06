@@ -59,6 +59,11 @@ const DEFAULT_OPTIONS = {
   blockVirtualCamera: false, // refuse camera software (OBS, ManyCam …) that can play a recorded video
   audioClips: false,       // record short microphone clips (20 s) at random moments and when there is talking or noise
   audioMinutes: 2,         // total length of the clips per student (1 to 5 minutes)
+  paperMode: false,        // printed papers (one per student, with a code); students key in their answers afterwards, no timer
+  paperWorkSpace: 'half',  // paper: space under a problem with several blanks or a picture: none | quarter | half | full (page)
+  paperEssaySpace: 'half', // paper: lined space for an essay answer: quarter | half | full (page)
+  paperTwoSided: false,    // paper: printed on both sides, so the back of the cover page is left blank
+  paperPhoto: true,        // key-in: take a photo of the student before they key in
   parts: [],               // optional parts: [{ title, instructions, types: ['MC', 'TF'], topics: ['bonus'], bonus }, …]; numbering restarts in each part
 };
 
@@ -149,6 +154,11 @@ function examOptions(raw) {
     blockVirtualCamera: o.blockVirtualCamera === true,
     audioClips: o.audioClips === true && o.offlineMode !== true, // not for exams taken from a downloaded copy
     audioMinutes: Math.min(5, Math.max(1, Math.round(num(o.audioMinutes, 2, 1)))),
+    paperMode: o.paperMode === true,
+    paperWorkSpace: ['none', 'quarter', 'half', 'full'].includes(o.paperWorkSpace) ? o.paperWorkSpace : 'half',
+    paperEssaySpace: ['quarter', 'half', 'full'].includes(o.paperEssaySpace) ? o.paperEssaySpace : 'half',
+    paperTwoSided: o.paperTwoSided === true,
+    paperPhoto: o.paperPhoto !== false,
     parts: normParts(o.parts),
   };
 }
@@ -216,6 +226,9 @@ function examConfig(row) {
   return {
     id: row.id,
     teacherId: row.teacher_id,
+    bankOwner: row.bank_owner || row.teacher_id, // a shared (linked) copy uses the author's question bank
+    sharedFrom: row.shared_from || null,
+    groupId: row.shared_from || row.id,          // the author's exam: papers are dealt across all its sections
     classId: row.class_id,
     title: row.title,
     instructions: row.instructions || '',
@@ -256,7 +269,24 @@ function questionFromRow(r) {
     topic: r.topic || '',
     imageId: r.image_id || null,
     imageUrl: r.image_url || null,
+    blankPoints: blankPointsOf(r.blank_points),
   };
+}
+/** Points per blank as stored (a list of positive numbers), or null. */
+function blankPointsOf(v) {
+  if (!Array.isArray(v) || v.length < 2) return null;
+  const a = v.map(Number);
+  return a.every((n) => Number.isFinite(n) && n > 0) ? a.map((n) => Math.round(n * 100) / 100) : null;
+}
+/**
+ * The weight of each blank of a question with n blanks: its own points per blank when they match the number of blanks,
+ * else an equal share. Scaled so they add up to the question's points (the exam's points override may change those).
+ */
+function blankWeights(q, n) {
+  const bp = blankPointsOf(q.blankPoints);
+  if (!bp || bp.length !== n) return Array(n).fill(q.points / n);
+  const sum = bp.reduce((s, x) => s + x, 0);
+  return bp.map((x) => q.points * x / sum);
 }
 
 function windowStatus(exam, now) {
@@ -310,6 +340,8 @@ function validateQuestion(q) {
   else if (q.type === 'FIB' && blankCount(q.text) > 1) {
     const n = blankCount(q.text), keys = blankKeys(q.answer, n);
     if (keys.length !== n || keys.some((k) => !k)) p.push('the question has ' + n + ' blanks: give the accepted answers for each blank, in order, separated by ; (e.g. 120 ± 1% ; 5 ± 1%)');
+    const bp = blankPointsOf(q.blankPoints);
+    if (bp && bp.length !== n) p.push('the points per blank (' + bp.join(' ; ') + ') must have one number for each of the ' + n + ' blanks');
   }
   return p;
 }
@@ -434,9 +466,9 @@ function gradeQuestion(q, raw) {
   } else if (q.type === 'FIB' && blankCount(q.text) > 1) {
     const n = blankCount(q.text), keys = blankKeys(q.answer, n), vals = blankValues(value, n);
     const res = keys.slice(0, n).concat(Array(Math.max(0, n - keys.length)).fill('')).map((k, i) => gradeFib(k, vals[i]));
-    const right = res.filter((r) => r.correct).length;
+    const right = res.filter((r) => r.correct).length, w = blankWeights(q, n);
     out.correct = right === n;
-    out.points = Math.round(q.points * right / n * 100) / 100;
+    out.points = Math.round(res.reduce((s, r, i) => s + (r.correct ? w[i] : 0), 0) * 100) / 100;
     out.studentText = vals.every((v) => !String(v).trim()) ? '' : vals.map((v, i) => '(' + (i + 1) + ') ' + (String(v).trim() || '—') + (res[i].correct ? ' ✓' : ' ✗')).join('   ');
     out.correctText = keys.map((k, i) => '(' + (i + 1) + ') ' + k.split('|').map((s) => s.trim()).filter(Boolean).join(' / ')).join('   ');
     out.note = res.map((r, i) => (r.note ? 'Blank ' + (i + 1) + ': ' + r.note : '')).filter(Boolean).join(' ');
@@ -483,25 +515,72 @@ function topicBase(t) {
 /** Does a question's topic belong to this per-topic pick? (group: all parts of the topic together) */
 const topicMatches = (tc, topic) => (tc.group ? normTopic(topicBase(topic)) === normTopic(topicBase(tc.topic)) : normTopic(topic) === normTopic(tc.topic));
 
-/** The questions one attempt gets (random set per student if configured), fixed per attempt. */
-function attemptQuestions(exam, pool, attemptId) {
-  let qs = pool;
+/**
+ * The questions of one set, in bank order. order(list, key) puts each pick's candidates in the order they are taken
+ * (a seeded shuffle for an attempt; least-used first for paper exams).
+ */
+function pickSet(exam, pool, order) {
   if (exam.topicCounts.length || (exam.typePicks && exam.typePicks.length)) {
     const picked = new Set();
     exam.topicCounts.forEach((tc) => {
       const inTopic = pool.filter((q) => topicMatches(tc, q.topic) && (!tc.type || q.type === tc.type) && !picked.has(q.id));
-      seededShuffle(inTopic, attemptId + ':pick:' + normTopic(tc.topic) + (tc.type ? ':' + tc.type : '')).slice(0, tc.count).forEach((q) => picked.add(q.id));
+      order(inTopic, ':pick:' + normTopic(tc.topic) + (tc.type ? ':' + tc.type : '')).slice(0, tc.count).forEach((q) => picked.add(q.id));
     });
     (exam.typePicks || []).forEach((tp) => {
       const rest = pool.filter((q) => q.type === tp.type && !picked.has(q.id));
-      seededShuffle(rest, attemptId + ':pick:' + tp.type).slice(0, tp.count).forEach((q) => picked.add(q.id));
+      order(rest, ':pick:' + tp.type).slice(0, tp.count).forEach((q) => picked.add(q.id));
     });
-    qs = pool.filter((q) => picked.has(q.id));
-  } else if (exam.pickCount > 0 && exam.pickCount < pool.length) {
-    const picked = new Set(seededShuffle(pool, attemptId + ':pick').slice(0, exam.pickCount).map((q) => q.id));
-    qs = pool.filter((q) => picked.has(q.id));
+    return pool.filter((q) => picked.has(q.id));
   }
+  if (exam.pickCount > 0 && exam.pickCount < pool.length) {
+    const picked = new Set(order(pool, ':pick').slice(0, exam.pickCount).map((q) => q.id));
+    return pool.filter((q) => picked.has(q.id));
+  }
+  return pool;
+}
+
+/** The questions one attempt gets (random set per student if configured), fixed per attempt. */
+function attemptQuestions(exam, pool, attemptId) {
+  const qs = pickSet(exam, pool, (list, key) => seededShuffle(list, attemptId + key));
   return byParts(exam, qs, exam.shuffleQuestions ? String(attemptId) : null);
+}
+
+/**
+ * Paper exams: the question set of a new paper. Like dealing cards across every section of the exam: each pick takes the
+ * question versions given least often so far (usage: Map id → papers that have it, over the whole group), ties broken at
+ * random, so no two students get the same version until the versions run out. A set already given (seen: Set of set
+ * keys) is avoided when possible. Returns { questions (paper order), key }.
+ */
+function dealPaper(exam, pool, usage, seen, paperId) {
+  let best = null;
+  for (let tryNo = 0; tryNo < 12; tryNo++) {
+    const qs = pickSet(exam, pool, (list, key) => seededShuffle(list, paperId + ':' + tryNo + key)
+      .map((q, i) => [q, i]).sort((a, b) => ((usage.get(a[0].id) || 0) - (usage.get(b[0].id) || 0)) || a[1] - b[1]).map((x) => x[0]));
+    const key = qs.map((q) => q.id).sort().join(',');
+    best = { qs, key };
+    if (!seen.has(key)) break;
+  }
+  best.qs.forEach((q) => usage.set(q.id, (usage.get(q.id) || 0) + 1));
+  seen.add(best.key);
+  return { questions: byParts(exam, best.qs, exam.shuffleQuestions ? String(paperId) : null), key: require('crypto').createHash('sha256').update(best.key).digest('hex').slice(0, 16) };
+}
+
+/**
+ * How many papers can be made before a question version is repeated: the smallest of (versions ÷ count) over the
+ * picks. Infinity when every paper has the same questions (no random set).
+ */
+function paperCapacity(exam, pool) {
+  const caps = [];
+  exam.topicCounts.forEach((tc) => {
+    const n = pool.filter((q) => topicMatches(tc, q.topic) && (!tc.type || q.type === tc.type)).length;
+    if (tc.count > 0 && tc.count < n) caps.push(Math.floor(n / tc.count));
+  });
+  (exam.typePicks || []).forEach((tp) => {
+    const n = pool.filter((q) => q.type === tp.type).length;
+    if (tp.count > 0 && tp.count < n) caps.push(Math.floor(n / tp.count));
+  });
+  if (!exam.topicCounts.length && !(exam.typePicks || []).length && exam.pickCount > 0 && exam.pickCount < pool.length) caps.push(Math.floor(pool.length / exam.pickCount));
+  return caps.length ? Math.min(...caps) : Infinity;
 }
 
 /** What students are told about the question set. */
@@ -536,6 +615,10 @@ function setSummary(exam, pool) {
 /** Question as sent to a student: no answers. */
 function publicQuestion(q, exam, attemptId) {
   const out = { id: q.id, type: q.type, text: q.text, points: q.points };
+  if (q.type === 'FIB' && blankPointsOf(q.blankPoints) && blankCount(q.text) > 1) {
+    const w = blankWeights(q, blankCount(q.text));
+    if (w.some((x) => Math.abs(x - w[0]) > 1e-9)) out.blankPoints = w.map((x) => Math.round(x * 100) / 100);
+  }
   const part = partIndex(exam, q);
   if (part >= 0) { out.part = part; if (exam.options.parts[part].bonus) out.bonus = true; }
   if (q.type === 'MC') {
@@ -595,6 +678,6 @@ module.exports = {
   STATUS, VIOLATION_LABELS, WARNABLE_EVENTS, PING_SLACK_MS, MAX_IMAGE_BYTES, DEFAULT_OPTIONS,
   examOptions, examConfig, questionFromRow, windowStatus,
   normText, parseTF, mcCorrectIndex, normType, validateQuestion, gradeQuestion,
-  seededShuffle, attemptQuestions, partIndex, byParts, normParts, isBonus, totalOf, setSummary, rankOf, blankCount, blankKeys, gradeFib, numericSpec, parseNumber, closeSpelling, applyPoints, pointsRule, publicQuestion, normTopic, topicBase, topicMatches,
+  blankPointsOf, blankWeights, seededShuffle, attemptQuestions, pickSet, dealPaper, paperCapacity, partIndex, byParts, normParts, isBonus, totalOf, setSummary, rankOf, blankCount, blankKeys, gradeFib, numericSpec, parseNumber, closeSpelling, applyPoints, pointsRule, publicQuestion, normTopic, topicBase, topicMatches,
   driveFileId, externalImageUrl, deviceOf, deviceAllowed,
 };

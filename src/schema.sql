@@ -323,6 +323,9 @@ ALTER TABLE exams ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT fal
 -- Grade sheet (class record) per class: the setup (categories, items with CO/ILO codes, weights, grade table) and the
 -- scores typed in by the teacher. Scores of linked Exam Wizard exams are read from the attempts.
 ALTER TABLE classes ADD COLUMN IF NOT EXISTS grade_config jsonb;
+-- Fill in the blank with several blanks: points per blank (e.g. [2, 2, 6]); NULL = an equal share each
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS blank_points jsonb;
+
 CREATE TABLE IF NOT EXISTS grade_entries (
   class_id   uuid NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
   student_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -331,3 +334,67 @@ CREATE TABLE IF NOT EXISTS grade_entries (
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (class_id, student_id, item_id)
 );
+
+-- Teaching teams (departmental exams): teachers of the same subject share exams. A member sends ("shares") an exam;
+-- each other teacher accepts it into one of their own classes (a linked copy) or declines it.
+CREATE TABLE IF NOT EXISTS teams (
+  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name       text NOT NULL,
+  owner_id   uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS team_members (
+  team_id    uuid NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  teacher_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  added_by   uuid REFERENCES users(id) ON DELETE SET NULL,
+  added_at   timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (team_id, teacher_id)
+);
+CREATE TABLE IF NOT EXISTS exam_shares (
+  id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  source_exam_id uuid NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+  from_teacher   uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  to_teacher     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  message        text NOT NULL DEFAULT '',
+  status         text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'declined')),
+  copy_exam_id   uuid REFERENCES exams(id) ON DELETE SET NULL,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  handled_at     timestamptz
+);
+CREATE INDEX IF NOT EXISTS exam_shares_to ON exam_shares (to_teacher, status);
+-- A linked copy: shared_from = the author's exam, bank_owner = the author (the questions stay in the author's bank, so a
+-- corrected answer key counts in every section); shared_version = the author's exam version (updated_at) taken.
+ALTER TABLE exams ADD COLUMN IF NOT EXISTS shared_from uuid;
+ALTER TABLE exams ADD COLUMN IF NOT EXISTS bank_owner uuid REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE exams ADD COLUMN IF NOT EXISTS shared_version timestamptz;
+
+-- Paper exams (printed papers; students key in their answers afterwards): one paper per student with a unique code.
+-- group_id = the author's exam (all linked copies share it), so a question version given to one student in any section
+-- is not given to another until the versions run out. The paper id becomes the attempt id when the answers are keyed in.
+CREATE TABLE IF NOT EXISTS papers (
+  id           uuid PRIMARY KEY,
+  code         text NOT NULL UNIQUE,
+  group_id     uuid NOT NULL,
+  exam_id      uuid NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+  student_id   uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  question_ids jsonb NOT NULL,
+  set_key      text NOT NULL DEFAULT '',
+  replaced     boolean NOT NULL DEFAULT false,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  keyed_at     timestamptz
+);
+CREATE INDEX IF NOT EXISTS papers_exam ON papers (exam_id, student_id);
+CREATE INDEX IF NOT EXISTS papers_group ON papers (group_id);
+-- Key-in station links (a laptop in the room, no account): only this exam's papers, until the time chosen.
+CREATE TABLE IF NOT EXISTS keyin_links (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  exam_id     uuid NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+  token_hash  text NOT NULL UNIQUE,
+  label       text,
+  created_by  uuid REFERENCES users(id) ON DELETE SET NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  expires_at  timestamptz NOT NULL,
+  revoked     boolean NOT NULL DEFAULT false,
+  uses        integer NOT NULL DEFAULT 0
+);
+ALTER TABLE attempts ADD COLUMN IF NOT EXISTS paper_id uuid;

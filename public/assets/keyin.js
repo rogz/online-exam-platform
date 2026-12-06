@@ -1,0 +1,245 @@
+/* Paper exams: the student keys in the answers written on their printed paper.
+ * Code → "Is this you?" (name from the paper) → photo → answers (same numbers and letters as the paper) → check → submit.
+ * At a key-in station (/keyin?t=…, a laptop in the room) the page goes back to the start for the next student. */
+(function () {
+  'use strict';
+  const $ = (s, r) => (r || document).querySelector(s);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const token = new URLSearchParams(location.search).get('t') || '';
+  const screen = $('#screen');
+  let station = !!token, hello = null, cur = null, stream = null, resetTimer = null;
+
+  async function api(body) {
+    const res = await fetch('/api/keyin', { method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify(Object.assign({ t: token || undefined }, body)) });
+    let d; try { d = await res.json(); } catch (e) { d = { ok: false, error: 'The server did not answer. Check the internet and try again.' }; }
+    if (!d.ok) { const e = new Error(d.error || 'Something went wrong.'); e.code = d.code; throw e; }
+    return d;
+  }
+  const deviceType = () => (matchMedia('(pointer: coarse)').matches && !matchMedia('(hover: hover)').matches ? (Math.min(window.screen.width, window.screen.height) < 520 ? 'phone' : 'tablet') : 'computer');
+  function stopCam() { if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } }
+  function err(msg) { const e = $('#kerr'); if (e) { e.textContent = msg; e.hidden = !msg; } }
+
+  // ── 1. The code ──
+  function codeScreen(msg) {
+    stopCam(); cur = null; clearTimeout(resetTimer);
+    const head = station
+      ? `<h1 style="margin-bottom:2px">${esc(hello ? hello.title : 'Key in your answers')}</h1><p class="muted">Key-in station${hello && hello.label ? ' · ' + esc(hello.label) : ''}. Done with your paper? Type the code on its first page.</p>`
+      : `<h1 style="margin-bottom:2px">Key in your answers</h1><p class="muted">Signed in as <b>${esc(hello ? hello.name : '')}</b>. Type the code on the first page of your paper.</p>`;
+    screen.innerHTML = `${head}
+      <form id="codeForm" class="center" autocomplete="off" style="margin:20px 0">
+        <label for="code" class="small muted" style="display:block;margin-bottom:6px">Paper code</label>
+        <input id="code" class="codebox" maxlength="12" placeholder="XXXX-XXXX" autocapitalize="characters" spellcheck="false" required>
+        <p><button class="btn primary big" type="submit">Continue</button></p>
+        <div id="kerr" class="notice bad" ${msg ? '' : 'hidden'}>${esc(msg || '')}</div>
+      </form>
+      <p class="small muted">The code has 8 letters and numbers, e.g. K7MQ-3XPD. Check that the paper in front of you is yours: your name is on its first page.</p>`;
+    const inp = $('#code');
+    inp.oninput = () => { // XXXX-XXXX as they type
+      const v = inp.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+      inp.value = v.length > 4 ? v.slice(0, 4) + '-' + v.slice(4) : v;
+    };
+    inp.focus();
+    $('#codeForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const btn = $('#codeForm button'); btn.disabled = true; err('');
+      try { const r = await api({ action: 'lookup', code: inp.value }); confirmScreen(r); } catch (x) { err(x.message); } finally { btn.disabled = false; }
+    };
+  }
+
+  // ── 2. Is this you? + photo ──
+  async function confirmScreen(p) {
+    if (p.done) {
+      screen.innerHTML = `<div class="center"><h1>Already keyed in</h1><p>The answers of the paper of <b>${esc(p.name)}</b> (${esc(p.code)}) were already received.</p>
+        <p class="muted">If this is wrong, tell your teacher.</p><button class="btn primary big" id="back">OK</button></div>`;
+      $('#back').onclick = () => codeScreen();
+      return;
+    }
+    cur = { code: p.code, name: p.name, photo: null };
+    screen.innerHTML = `<div class="center">
+      <p class="muted" style="margin:0">${esc(p.title)} · ${esc(p.className)}</p>
+      <h1 style="margin:10px 0 0">Is this you?</h1>
+      <div class="who">${esc(p.name)}</div>
+      <div class="muted">${p.studentNo ? 'ID number ' + esc(p.studentNo) + ' · ' : ''}Paper ${esc(p.code)}</div>
+      ${p.photo ? `<div class="camwrap" id="cam"><video id="video" muted playsinline autoplay></video></div>
+        <p class="small muted" id="camNote">A photo of you is taken when you click Yes, so your teacher can see who keyed in these answers.</p>` : ''}
+      <div id="kerr" class="notice bad" hidden></div>
+      <p style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+        <button class="btn big" id="no">No, that's not me</button>
+        <button class="btn primary big" id="yes">${p.photo ? 'Yes, this is me — take my photo' : 'Yes, this is me'}</button></p></div>`;
+    $('#no').onclick = () => codeScreen('Then this is not your paper (or the code was typed wrong). Check the code on the first page of your own paper.');
+    let camProblem = '';
+    if (p.photo) {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' }, audio: false });
+        $('#video').srcObject = stream;
+      } catch (e) {
+        camProblem = e && e.name ? e.name : 'no camera';
+        $('#cam').hidden = true;
+        $('#camNote').textContent = 'The camera could not be opened (' + camProblem + '). You can still continue; your teacher will see that no photo was taken.';
+      }
+    }
+    $('#yes').onclick = async () => {
+      $('#yes').disabled = true; err('');
+      let photo = null;
+      const v = $('#video');
+      if (stream && v && v.videoWidth) {
+        const c = document.createElement('canvas'); const w = 320; c.width = w; c.height = Math.round(w * v.videoHeight / v.videoWidth);
+        c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+        photo = c.toDataURL('image/jpeg', 0.7);
+      }
+      stopCam();
+      try {
+        const r = await api({ action: 'open', code: cur.code, photo, noPhoto: photo ? '' : camProblem || 'camera not ready', env: { userAgent: navigator.userAgent, device: deviceType() } });
+        Object.assign(cur, r, { answers: {} });
+        answerScreen();
+      } catch (x) { err(x.message); $('#yes').disabled = false; }
+    };
+  }
+
+  // ── 3. The answers ──
+  const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+  function numbers() {
+    const P = window.EWQ && EWQ.partsOf(cur.questions, cur.parts);
+    return cur.questions.map((q, i) => (P ? { n: P.at[i].n, part: P.list[P.at[i].group], first: P.list[P.at[i].group].first === i } : { n: i + 1 }));
+  }
+  const label = (nb) => (nb.part ? nb.part.short + ' · ' : '') + 'No. ' + nb.n;
+  function answered(q) {
+    const v = cur.answers[q.id];
+    if (q.type === 'ESSAY') return true;
+    if (q.type === 'FIB' && (q.text.match(/_{3,}/g) || []).length > 1) { try { return JSON.parse(v || '[]').every((x) => String(x || '').trim()); } catch (e) { return false; } }
+    return v !== undefined && String(v).trim() !== '';
+  }
+
+  function answerScreen() {
+    clearTimeout(resetTimer);
+    const nbs = numbers();
+    screen.innerHTML = `<h1 style="margin-bottom:2px">${esc(cur.title)}</h1>
+      <p class="muted" style="margin-top:0">${esc(cur.name)} · Paper ${esc(cur.code)}</p>
+      <div class="notice info">Copy each answer <b>from your paper</b>. The numbers and the letters of the choices are the same as on your paper. Essays and solutions stay on the paper; your teacher grades them there.</div>
+      <div id="qs"></div>
+      <div class="sticky-bar"><span class="small muted" id="count"></span><button class="btn primary big" id="review">Check my answers</button></div>`;
+    const box = $('#qs');
+    cur.questions.forEach((q, i) => {
+      const nb = nbs[i];
+      if (nb.first) { const h = document.createElement('h2'); h.className = 'part-title'; EWQ.setText(h, nb.part.title); box.appendChild(h); }
+      const d = document.createElement('div'); d.className = 'kq'; d.dataset.id = q.id;
+      const head = document.createElement('div');
+      head.innerHTML = `<span class="kn">${nb.n}.</span><span class="kmeta">${q.points}${q.bonus ? ' bonus' : ''} pt${q.points === 1 ? '' : 's'}</span>`;
+      d.appendChild(head);
+      const nBlanks = q.type === 'FIB' ? (q.text.match(/_{3,}/g) || []).length : 0;
+      const text = document.createElement('div'); text.className = 'q-text';
+      d.appendChild(text);
+      if (q.image) { const im = document.createElement('img'); im.className = 'qimg'; im.alt = 'Picture of the question'; im.src = q.image.src; d.appendChild(im); }
+      if (q.type === 'MC') {
+        EWQ.setText(text, q.text);
+        const ch = document.createElement('div'); ch.className = 'kchoices';
+        q.choices.forEach((c, ci) => {
+          const l = document.createElement('label');
+          l.innerHTML = `<input type="radio" name="q_${q.id}" value="${esc(c.key)}"${cur.answers[q.id] === c.key ? ' checked' : ''}><span class="kl">${String.fromCharCode(65 + ci)}.</span>`;
+          const sp = document.createElement('span'); EWQ.setText(sp, c.text); l.appendChild(sp);
+          l.querySelector('input').onchange = () => { cur.answers[q.id] = c.key; mark(); };
+          ch.appendChild(l);
+        });
+        d.appendChild(ch);
+      } else if (q.type === 'TF') {
+        EWQ.setText(text, q.text);
+        const ch = document.createElement('div'); ch.className = 'kchoices';
+        [['TRUE', 'True'], ['FALSE', 'False']].forEach(([v, t]) => {
+          const l = document.createElement('label');
+          l.innerHTML = `<input type="radio" name="q_${q.id}" value="${v}"${cur.answers[q.id] === v ? ' checked' : ''}> ${t}`;
+          l.querySelector('input').onchange = () => { cur.answers[q.id] = v; mark(); };
+          ch.appendChild(l);
+        });
+        d.appendChild(ch);
+      } else if (nBlanks > 1) {
+        let vals = []; try { vals = JSON.parse(cur.answers[q.id] || '[]'); } catch (e) { vals = []; }
+        const bl = EWQ.blankLinesEl(q.text, vals, (v) => { cur.answers[q.id] = JSON.stringify(v); mark(); }, { idPrefix: 'k' + i, points: q.blankPoints });
+        EWQ.setText(text, bl.stem); if (!bl.stem) text.hidden = true;
+        d.appendChild(bl.el);
+      } else if (q.type === 'FIB') {
+        EWQ.setText(text, q.text.replace(/_{3,}/g, '______'));
+        const inp = document.createElement('input'); inp.type = 'text'; inp.className = 'blank'; inp.autocomplete = 'off'; inp.spellcheck = false;
+        inp.setAttribute('aria-label', 'Answer to number ' + nb.n); inp.value = cur.answers[q.id] || '';
+        inp.style.marginTop = '6px';
+        inp.oninput = () => { cur.answers[q.id] = inp.value; mark(); };
+        d.appendChild(inp);
+      } else {
+        EWQ.setText(text, q.text);
+        const n = document.createElement('p'); n.className = 'small muted'; n.textContent = '✍ Essay: answered on your paper. Nothing to type here.';
+        d.appendChild(n);
+      }
+      box.appendChild(d);
+    });
+    function mark() {
+      let left = 0;
+      cur.questions.forEach((q) => { const ok = answered(q); if (!ok) left++; const el = box.querySelector('[data-id="' + q.id + '"]'); if (el) el.classList.toggle('empty', !ok && cur.checked); });
+      $('#count').textContent = left ? left + ' not answered yet' : 'All answered';
+    }
+    mark();
+    $('#review').onclick = () => { cur.checked = true; reviewScreen(); };
+  }
+
+  // ── 4. Check before sending ──
+  function shown(q) {
+    const v = cur.answers[q.id];
+    if (q.type === 'ESSAY') return '<span class="muted">on the paper</span>';
+    if (q.type === 'MC') { const i = q.choices.findIndex((c) => c.key === v); return i < 0 ? '' : '<b>' + String.fromCharCode(65 + i) + '</b>'; }
+    if (q.type === 'TF') return v ? '<b>' + (v === 'TRUE' ? 'True' : 'False') + '</b>' : '';
+    if (q.type === 'FIB' && (q.text.match(/_{3,}/g) || []).length > 1) {
+      let a = []; try { a = JSON.parse(v || '[]'); } catch (e) { a = []; }
+      const n = (q.text.match(/_{3,}/g) || []).length;
+      return Array.from({ length: n }, (_, i) => String.fromCharCode(97 + i) + ') ' + (String(a[i] || '').trim() ? esc(a[i]) : '<span class="none">—</span>')).join('<br>');
+    }
+    return v && String(v).trim() ? esc(v) : '';
+  }
+  function reviewScreen() {
+    const nbs = numbers();
+    const empty = cur.questions.filter((q) => !answered(q)).length;
+    screen.innerHTML = `<h1 style="margin-bottom:2px">Check your answers</h1>
+      <p class="muted" style="margin-top:0">${esc(cur.name)} · Paper ${esc(cur.code)}. Compare each line with your paper.</p>
+      ${empty ? `<div class="notice warn">${empty} not answered. Go back if you have an answer for ${empty === 1 ? 'it' : 'them'} on your paper.</div>` : ''}
+      <table class="review" style="width:100%;border-collapse:collapse"><tbody>
+      ${cur.questions.map((q, i) => `<tr><td style="white-space:nowrap">${esc(label(nbs[i]))}</td><td>${shown(q) || '<span class="none">not answered</span>'}</td></tr>`).join('')}
+      </tbody></table>
+      <div id="kerr" class="notice bad" hidden></div>
+      <div class="sticky-bar"><button class="btn big" id="back">← Go back and fix</button><button class="btn primary big" id="send">Submit my answers</button></div>`;
+    $('#back').onclick = () => answerScreen();
+    $('#send').onclick = async () => {
+      if (!confirm('Submit your answers? You can\'t change them after this.')) return;
+      $('#send').disabled = true; err('');
+      try { doneScreen(await api({ action: 'submit', code: cur.code, attemptId: cur.attemptId, answers: cur.answers })); }
+      catch (x) { err(x.message); $('#send').disabled = false; }
+    };
+  }
+
+  // ── 5. Received ──
+  function doneScreen(r) {
+    const name = cur.name;
+    cur = null;
+    const res = r.result;
+    screen.innerHTML = `<div class="center"><div class="bigok">✅</div><h1>Your answers were received</h1>
+      <p>${esc(name)}</p>
+      <p class="muted" style="margin-bottom:4px">Receipt code (write it on the first page of your paper):</p><div class="receipt">${esc(r.receipt)}</div>
+      ${res ? `<p>Score so far: <b>${res.score} / ${res.max}</b>${res.pending ? ' (essays and solutions are still to be graded)' : ''}</p>` : ''}
+      <p class="muted">Hand your paper to your teacher.</p>
+      ${station ? '<p><button class="btn primary big" id="next">Next student</button></p><p class="small muted">This screen clears itself in 30 seconds.</p>' : '<p><a class="btn big" href="/student">Back to My Exams</a></p>'}</div>`;
+    if (station) { $('#next').onclick = () => codeScreen(); resetTimer = setTimeout(() => codeScreen(), 30000); }
+  }
+
+  // a station left on someone's answers for 20 minutes goes back to the start (nothing is sent)
+  let idle = Date.now();
+  ['keydown', 'pointerdown', 'input'].forEach((t) => document.addEventListener(t, () => { idle = Date.now(); }, true));
+  setInterval(() => { if (station && cur && Date.now() - idle > 20 * 60000) codeScreen('The screen was left open for 20 minutes, so it was cleared. Start again with your code.'); }, 30000);
+
+  (async function start() {
+    try {
+      hello = await api({ action: 'hello' });
+      station = hello.station;
+      codeScreen();
+    } catch (x) {
+      if (x.code === 'SIGNED_OUT') { location.href = '/?next=' + encodeURIComponent('/keyin'); return; }
+      screen.innerHTML = `<h1>Key in your answers</h1><div class="notice bad">${esc(x.message)}</div>`;
+    }
+  })();
+}());

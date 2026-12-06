@@ -89,7 +89,7 @@
       if (nBlanks > 1) {
         let vals = []; try { vals = JSON.parse(saved || '[]'); } catch (e) { vals = []; }
         if (!Array.isArray(vals)) vals = [];
-        const bl = EWQ.blankLinesEl(q.text, vals, (v) => { state.answers[q.id] = JSON.stringify(v); }, { idPrefix: 'pv' + q.id });
+        const bl = EWQ.blankLinesEl(q.text, vals, (v) => { state.answers[q.id] = JSON.stringify(v); }, { idPrefix: 'pv' + q.id, points: q.blankPoints });
         EWQ.setText(text, bl.stem);
         if (!bl.stem) text.hidden = true;
         li.appendChild(bl.el);

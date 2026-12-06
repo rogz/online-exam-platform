@@ -1123,7 +1123,7 @@
         let vals = [];
         try { vals = JSON.parse(saved || '[]'); } catch (e) { vals = []; }
         if (!Array.isArray(vals)) vals = [];
-        const bl = EWQ.blankLinesEl(q.text, vals, (v) => setAnswer(q.id, JSON.stringify(v)), { idPrefix: 'q' + qi });
+        const bl = EWQ.blankLinesEl(q.text, vals, (v) => setAnswer(q.id, JSON.stringify(v)), { idPrefix: 'q' + qi, points: q.blankPoints });
         EWQ.setText(text, bl.stem);
         if (!bl.stem) text.hidden = true;
         li.appendChild(bl.el);

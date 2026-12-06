@@ -60,7 +60,7 @@
       <p class="muted" style="margin:0">${esc(p.title)} · ${esc(p.className)}</p>
       <h1 style="margin:10px 0 0">Is this you?</h1>
       <div class="who">${esc(p.name)}</div>
-      <div class="muted">${p.studentNo ? 'ID number ' + esc(p.studentNo) + ' · ' : ''}Paper ${esc(p.code)}</div>
+      <div class="muted">${p.studentNo ? 'ID number ' + esc(p.studentNo) + ' · ' : ''}Paper ${esc(p.code)}${p.set ? ' · <b>Set ' + esc(p.set) + '</b>' : ''}</div>
       ${p.photo ? `<div class="camwrap" id="cam"><video id="video" muted playsinline autoplay></video></div>
         <p class="small muted" id="camNote">A photo of you is taken when you click Yes, so your teacher can see who keyed in these answers.</p>` : ''}
       <div id="kerr" class="notice bad" hidden></div>

@@ -2199,6 +2199,45 @@ fs.mkdirSync(SHOTS, { recursive: true });
     // a lost paper: a new paper with a new code; the old code stops working
     const rosaId = (await dbOne(`SELECT id FROM users WHERE email = 'rosa@student.edu'`)).id;
     ok((await post(ana, '/api/teacher/exams/' + anaX + '/papers', { remake: rosaId })).code === 'KEYED', 'a keyed-in paper can\'t be replaced');
+    // fixed sets: Set A, B, C given out at random and evenly; each set the same for everyone who has it
+    const extra = [];
+    for (let i = 1; i <= 7; i++) extra.push((await dbOne(`INSERT INTO users (email, password_hash, name, role, student_no) VALUES ($1, 'x', $2, 'student', $3) RETURNING id`, ['setkid' + i + '@student.edu', 'Set Kid ' + i, '2024-10' + i])).id);
+    for (const id of extra) await db.query('INSERT INTO enrollments (class_id, student_id) VALUES ($1, $2)', [mariaCls.id, id]);
+    const sx = (await post(teacher, '/api/teacher/exams', { classId: mariaCls.id, title: 'EEE 130 Quiz 3 (sets)', questionIds: qids,
+      topicCounts: [{ topic: 'Objective', count: 3 }, { topic: 'Problem 1', count: 1 }], shuffleQuestions: true, shuffleChoices: true,
+      options: { paperMode: true, paperSets: 3, parts: [{ title: 'Part I – Objective', types: ['TF'] }, { title: 'Part II – Problem solving', types: ['FIB'] }] } })).exam;
+    ok(sx && sx.options.paperSets === 3, 'a paper exam with 3 fixed sets');
+    const smk = await post(teacher, '/api/teacher/exams/' + sx.id + '/papers', { make: true });
+    const sp = await db.many('SELECT * FROM papers WHERE exam_id = $1', [sx.id]);
+    const bySet = {}; sp.forEach((p) => { (bySet[p.set_label] = bySet[p.set_label] || []).push(p); });
+    const sizes = Object.values(bySet).map((l) => l.length);
+    ok(smk.made === sp.length && sp.length >= 8 && Object.keys(bySet).sort().join('') === 'ABC' && Math.max(...sizes) - Math.min(...sizes) <= 1,
+      'papers are dealt over Set A, B and C evenly (' + Object.keys(bySet).sort().map((k) => k + ': ' + bySet[k].length).join(', ') + ')');
+    ok(Object.values(bySet).every((l) => l.every((p) => JSON.stringify(p.question_ids) === JSON.stringify(l[0].question_ids) && p.seed === l[0].seed)) && new Set(sp.map((p) => p.code)).size === sp.length,
+      'everyone with the same set has the same questions in the same order, and still their own code');
+    const sc = await get(teacher, '/api/teacher/exams/' + sx.id + '/papers/content');
+    const sameLetters = Object.keys(bySet).every((l) => { const ps = sc.papers.filter((p) => p.set === l); return ps.every((p) => JSON.stringify(p.items) === JSON.stringify(ps[0].items)); });
+    ok(sameLetters && sc.papers.every((p) => /^[ABC]$/.test(p.set)), 'the papers of one set have the same order and choice letters');
+    const setKeysR = await get(teacher, '/api/teacher/exams/' + sx.id + '/papers/keys');
+    const ka = setKeysR.sets && setKeysR.sets.find((x) => x.label === 'A');
+    ok(setKeysR.sets.length === 3 && ka.items.length === 4 && ka.items.every((it) => it.answer) && ka.items.some((it) => /^(TRUE|FALSE)$/.test(it.answer)) && ka.items.some((it) => /a\) .*b\) /.test(it.answer)),
+      'an answer key for each set (Set A: ' + ka.items.map((it) => it.answer).join(' / ') + ')');
+    ok(JSON.stringify(ka.items.map((it) => it.id)) === JSON.stringify(sc.papers.find((p) => p.set === 'A').items.map((it) => it.id)), 'the answer key follows the order of the set\'s papers');
+    const setCsv = await teacher.evaluate(async (id) => (await fetch('/api/teacher/exams/' + id + '/papers.csv')).text(), sx.id);
+    ok(/Paper code,Set,/.test(setCsv) && /,[ABC],/.test(setCsv), 'the class list (CSV) shows each student\'s set');
+    const setLook = await teacher.evaluate(async (c) => {
+      const host = document.createElement('div'); document.body.appendChild(host);
+      const pgs = EWPaper.layout(c, c.papers[0], host); host.remove();
+      return { cover: pgs[0].textContent, page2: pgs[1].textContent, set: c.papers[0].set };
+    }, sc);
+    ok(setLook.cover.includes('SET ' + setLook.set) && setLook.page2.includes('Set ' + setLook.set), 'the paper shows its set on the cover and on every page');
+    const sinfo = await get(teacher, '/api/teacher/exams/' + sx.id + '/papers');
+    ok(sinfo.group.sets === 3 && sinfo.group.setCounts.reduce((a, c) => a + c.mine, 0) === sp.length && sinfo.students.every((x) => /^[ABC]$/.test(x.set_label)), 'the papers panel shows how many of each set');
+    await teacher.goto(BASE + '/teacher#results/' + sx.id); await teacher.waitForSelector('#setKeys');
+    await shot(teacher, '64-papers-sets');
+    await db.query('DELETE FROM exams WHERE id = $1', [sx.id]);
+    await db.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [extra]);
+
     // clean up so later checks (teacher delete counts) are not affected
     await db.query('DELETE FROM exams WHERE id = ANY($1::uuid[])', [[px.id, anaX]]);
     await db.query('DELETE FROM questions WHERE id = ANY($1::uuid[])', [qids]);

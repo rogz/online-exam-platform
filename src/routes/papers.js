@@ -37,7 +37,7 @@ async function poolOf(q, exam) {
 /** One paper's questions as the student sees them (same order and choice letters on the paper and at key-in). */
 function paperItems(exam, byId, paper, imageSrc) {
   return (paper.question_ids || []).map((id) => byId.get(id)).filter(Boolean).map((q) => {
-    const p = core.publicQuestion(q, exam, paper.id);
+    const p = core.publicQuestion(q, exam, paper.seed || paper.id); // a set's papers share its seed (same order and letters)
     if (q.imageId || q.imageUrl) p.image = { src: imageSrc(q) };
     return p;
   });
@@ -51,7 +51,7 @@ teacher.get('/exams/:id/papers', async (req, res) => {
   const exam = core.examConfig(x);
   const pool = await poolOf((s, p) => db.query(s, p), exam);
   const students = await db.many(
-    `SELECT u.id, u.name, u.email, u.student_no, p.id AS paper_id, p.code, p.created_at, p.keyed_at,
+    `SELECT u.id, u.name, u.email, u.student_no, p.id AS paper_id, p.code, p.set_label, p.created_at, p.keyed_at,
             (SELECT a.status FROM attempts a WHERE a.paper_id = p.id ORDER BY a.started_at DESC LIMIT 1) AS attempt_status,
             (SELECT a.id FROM attempts a WHERE a.paper_id = p.id ORDER BY a.started_at DESC LIMIT 1) AS attempt_id
        FROM enrollments e JOIN users u ON u.id = e.student_id
@@ -59,8 +59,10 @@ teacher.get('/exams/:id/papers', async (req, res) => {
       WHERE e.class_id = $1 ORDER BY lower(u.name)`, [x.class_id, x.id]);
   const g = await db.one(`SELECT count(*)::int AS papers, count(DISTINCT exam_id)::int AS sections FROM papers WHERE group_id = $1 AND NOT replaced`, [exam.groupId]);
   const cap = core.paperCapacity(exam, pool);
+  const setCounts = await db.many(`SELECT set_label AS label, count(*)::int AS n, count(*) FILTER (WHERE exam_id = $2)::int AS mine
+      FROM papers WHERE group_id = $1 AND NOT replaced AND set_label IS NOT NULL GROUP BY set_label ORDER BY set_label`, [exam.groupId, x.id]);
   res.json({ ok: true, exam: { id: x.id, title: x.title, paperMode: exam.options.paperMode, published: x.published, className: x.class_name, section: x.class_section },
-    students, group: { papers: g.papers, sections: g.sections, capacity: Number.isFinite(cap) ? cap : null, shared: !!exam.sharedFrom || g.sections > 1 },
+    students, group: { papers: g.papers, sections: g.sections, capacity: Number.isFinite(cap) ? cap : null, shared: !!exam.sharedFrom || g.sections > 1, sets: exam.options.paperSets, setCounts },
     links: await db.many('SELECT id, label, created_at, expires_at, revoked, uses FROM keyin_links WHERE exam_id = $1 ORDER BY created_at DESC', [x.id]) });
 });
 
@@ -87,15 +89,44 @@ teacher.post('/exams/:id/papers', async (req, res) => {
     const need = (await q(`SELECT u.id FROM enrollments e JOIN users u ON u.id = e.student_id
         WHERE e.class_id = $1 AND NOT EXISTS (SELECT 1 FROM papers p WHERE p.exam_id = $2 AND p.student_id = u.id AND NOT p.replaced)
         ${b.remake ? 'AND u.id = $3' : ''} ORDER BY lower(u.name)`, b.remake ? [x.class_id, x.id, b.remake] : [x.class_id, x.id])).rows;
+    // fixed sets (Set A, B, C…): made once for the whole group; each student gets the set given out least so far (random among ties)
+    const nSets = exam.options.paperSets;
+    let sets = null;
+    if (nSets) {
+      sets = (await q('SELECT * FROM paper_sets WHERE group_id = $1 ORDER BY label', [exam.groupId])).rows;
+      const sUsage = new Map(), sSeen = new Set();
+      sets.forEach((st) => (st.question_ids || []).forEach((id) => sUsage.set(id, (sUsage.get(id) || 0) + 1)));
+      for (let i = 0; i < nSets; i++) {
+        const label = String.fromCharCode(65 + i);
+        if (sets.some((st) => st.label === label)) continue;
+        const seed = exam.groupId + ':set:' + label;
+        const d = core.dealPaper(exam, pool, sUsage, sSeen, seed);
+        const row = { label, seed, question_ids: d.questions.map((qq) => qq.id) };
+        await q('INSERT INTO paper_sets (group_id, label, question_ids, seed) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING', [exam.groupId, label, JSON.stringify(row.question_ids), seed]);
+        sets.push(row);
+      }
+      sets = sets.filter((st) => st.label.charCodeAt(0) - 65 < nSets).sort((a, b) => a.label.localeCompare(b.label));
+      const given = (await q('SELECT set_label, count(*)::int AS n FROM papers WHERE group_id = $1 AND NOT replaced AND set_label IS NOT NULL GROUP BY set_label', [exam.groupId])).rows;
+      sets.forEach((st) => { st.n = (given.find((g) => g.set_label === st.label) || {}).n || 0; });
+    }
+    // students in a random order, so who gets which set is not by name
+    if (nSets) need.forEach((s) => { s.r = crypto.randomBytes(4).readUInt32BE(0); }), need.sort((a, b) => a.r - b.r);
     let made = 0;
     for (const s of need) {
       const id = crypto.randomUUID();
-      const d = core.dealPaper(exam, pool, usage, seen, id);
+      let d, st = null;
+      if (sets) {
+        const least = Math.min(...sets.map((x) => x.n));
+        const ties = sets.filter((x) => x.n === least);
+        st = ties[crypto.randomInt(ties.length)];
+        d = { questions: st.question_ids.map((qid) => ({ id: qid })), key: 'set:' + st.label };
+      } else d = core.dealPaper(exam, pool, usage, seen, id);
       for (let i = 0; i < 5; i++) { // codes are unique across the whole site
         const code = newCode();
         if ((await q('SELECT 1 FROM papers WHERE code = $1', [code])).rows.length) continue;
-        await q('INSERT INTO papers (id, code, group_id, exam_id, student_id, question_ids, set_key) VALUES ($1,$2,$3,$4,$5,$6,$7)',
-          [id, code, exam.groupId, x.id, s.id, JSON.stringify(d.questions.map((qq) => qq.id)), d.key]);
+        await q('INSERT INTO papers (id, code, group_id, exam_id, student_id, question_ids, set_key, set_label, seed) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+          [id, code, exam.groupId, x.id, s.id, JSON.stringify(d.questions.map((qq) => qq.id)), d.key, st ? st.label : null, st ? st.seed : null]);
+        if (st) st.n++;
         made++;
         break;
       }
@@ -117,7 +148,7 @@ teacher.get('/exams/:id/papers/content', async (req, res) => {
   const img = (q) => '/api/teacher/exams/' + x.id + '/qimage/' + q.id;
   const questions = {};
   const list = papers.map((p) => ({
-    code: p.code, name: p.name, studentNo: p.student_no || '',
+    code: p.code, name: p.name, studentNo: p.student_no || '', set: p.set_label || '',
     items: paperItems(exam, byId, p, img).map((it) => {
       if (!questions[it.id]) questions[it.id] = Object.assign({}, it, { choices: undefined, part: undefined, bonus: undefined });
       return { id: it.id, part: it.part, bonus: it.bonus, choices: it.choices ? it.choices.map((c) => c.key) : undefined };
@@ -151,13 +182,35 @@ teacher.get('/exams/:id/qimage/:qid', async (req, res) => {
   res.set('Content-Type', type.split(';')[0]).set('Cache-Control', 'private, max-age=3600').send(buf);
 });
 
+/** Answer keys of the sets (Set A, B, C…), in the order and with the choice letters of each set's papers, for checking by hand. */
+teacher.get('/exams/:id/papers/keys', async (req, res) => {
+  const x = await ownExam(req.params.id, req.user.id);
+  const exam = core.examConfig(x);
+  const pool = await poolOf((s, p) => db.query(s, p), exam);
+  const byId = new Map(pool.map((q) => [q.id, q]));
+  const sets = await db.many(`SELECT s.*, (SELECT count(*)::int FROM papers p WHERE p.group_id = s.group_id AND p.set_label = s.label AND p.exam_id = $2 AND NOT p.replaced) AS mine
+      FROM paper_sets s WHERE s.group_id = $1 ORDER BY s.label`, [exam.groupId, x.id]);
+  const keyOf = (q, p) => {
+    if (q.type === 'MC') { const ci = String(core.mcCorrectIndex(q)); const i = p.choices.findIndex((c) => c.key === ci); return i < 0 ? '?' : String.fromCharCode(65 + i) + '. ' + p.choices[i].text; }
+    if (q.type === 'TF') return core.parseTF(q.answer) ? 'TRUE' : 'FALSE';
+    if (q.type === 'FIB') { const n = core.blankCount(q.text); const k = core.blankKeysOf(q.answer, n); return n > 1 ? k.map((a, i) => String.fromCharCode(97 + i) + ') ' + a).join('   ') : k[0]; }
+    return '(essay: check on the paper)';
+  };
+  res.json({ ok: true, exam: { title: x.title, className: x.class_name, section: x.class_section || '', parts: exam.options.parts },
+    sets: sets.filter((st) => st.label.charCodeAt(0) - 65 < (exam.options.paperSets || 0) || st.mine > 0).map((st) => ({ label: st.label, papers: st.mine,
+      items: (st.question_ids || []).map((id) => byId.get(id)).filter(Boolean).map((q) => {
+        const p = core.publicQuestion(q, exam, st.seed);
+        return { id: q.id, type: q.type, text: q.text, points: q.points, part: p.part, bonus: p.bonus, blankPoints: p.blankPoints, answer: keyOf(q, p) };
+      }) })) });
+});
+
 /** The class list with each student's code (to check the papers on exam day). */
 teacher.get('/exams/:id/papers.csv', async (req, res) => {
   const x = await ownExam(req.params.id, req.user.id);
-  const rows = await db.many(`SELECT u.name, u.student_no, u.email, p.code, p.keyed_at FROM papers p JOIN users u ON u.id = p.student_id
+  const rows = await db.many(`SELECT u.name, u.student_no, u.email, p.code, p.set_label, p.keyed_at FROM papers p JOIN users u ON u.id = p.student_id
       WHERE p.exam_id = $1 AND NOT p.replaced ORDER BY lower(u.name)`, [x.id]);
-  const out = [['No.', 'Name', 'ID number', 'Email', 'Paper code', 'Keyed in', 'Signature']].concat(
-    rows.map((r, i) => [i + 1, r.name, r.student_no || '', r.email, r.code, r.keyed_at ? new Date(r.keyed_at).toISOString() : '', '']));
+  const out = [['No.', 'Name', 'ID number', 'Email', 'Paper code', 'Set', 'Keyed in', 'Signature']].concat(
+    rows.map((r, i) => [i + 1, r.name, r.student_no || '', r.email, r.code, r.set_label || '', r.keyed_at ? new Date(r.keyed_at).toISOString() : '', '']));
   const safe = (x.title + ' ' + (x.class_section || x.class_name)).replace(/[^\w.-]+/g, '_').slice(0, 80);
   res.set('Content-Type', 'text/csv; charset=utf-8').set('Content-Disposition', 'attachment; filename="' + safe + '_class_list.csv"').send(toCsv(out));
 });
@@ -249,7 +302,7 @@ keyin.post('/', async (req, res) => {
   if (b.action === 'lookup') {
     // the name on the paper, so the student can confirm it is theirs
     return res.json({ ok: true, name: p.name, studentNo: p.student_no || '', title: x.title, className: x.class_name + (x.class_section ? ' — ' + x.class_section : ''),
-      code: p.code, done: prior ? { at: prior.submitted_at } : null, photo: exam.options.paperPhoto });
+      code: p.code, set: p.set_label || '', done: prior ? { at: prior.submitted_at } : null, photo: exam.options.paperPhoto });
   }
   if (prior) throw fail(409, 'DONE', 'The answers of this paper were already keyed in (' + fmtDate(prior.submitted_at, (await getSettings()).timeZone) + '). If this is wrong, ask your teacher.');
   if (b.action === 'open') {

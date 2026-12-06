@@ -212,6 +212,15 @@ For departmental exams (several sections of one course, 200+ students): one teac
   *Page n of N* + signature at the bottom. Objective items have an answer line on the left; problems have one answer
   line per blank (label, unit, points) and a *Solution* box (none / quarter / half / full page); essays get ruled lines.
   Option *I'll print on both sides* (`paperTwoSided`) leaves the back of the cover blank so no question shows through.
+- **Fixed sets** (option *Papers*: `paperSets` 2–10; 0 = every student different): instead of a different paper per
+  student, a few sets (Set A, B, C…) are made once for the whole group (`paper_sets` table; all sections of a shared
+  exam use the same Set A) and given out at random, evenly (the set given least so far, random among ties; students
+  taken in a random order). Everyone with Set A has the same questions, order and choice letters (the set's `seed`
+  replaces the paper id as the shuffle seed), but still their own code, so key-in works the same. The set shows on
+  the cover (*SET B*), on every page, in the class list (printed and CSV), on the key-in screen and in the papers panel
+  (how many of each set). **Answer keys (per set)** prints one sheet per set, numbered as on the papers (MC letter and
+  choice, TRUE/FALSE, each blank's answer, points) for checking by hand. Changing the number of sets later only
+  affects new papers; existing sets are not remade.
 - **Key-in** (`/keyin`, `public/keyin.html`, `public/assets/keyin.js`, `src/routes/papers.js`): after writing on paper,
   the student types their code on a laptop (their own while signed in, or a teacher's **key-in station** link that
   needs no sign-in, Results → Papers → *Key-in stations*), sees their name, has a photo taken (option, `paperPhoto`;

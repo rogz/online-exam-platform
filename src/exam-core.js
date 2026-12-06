@@ -62,6 +62,7 @@ const DEFAULT_OPTIONS = {
   paperMode: false,        // printed papers (one per student, with a code); students key in their answers afterwards, no timer
   paperWorkSpace: 'half',  // paper: space under a problem with several blanks or a picture: none | quarter | half | full (page)
   paperEssaySpace: 'half', // paper: lined space for an essay answer: quarter | half | full (page)
+  paperSets: 0,            // paper: 0 = every student gets a different paper; 2–10 = fixed sets (Set A, B, C…) dealt at random
   paperTwoSided: false,    // paper: printed on both sides, so the back of the cover page is left blank
   paperPhoto: true,        // key-in: take a photo of the student before they key in
   parts: [],               // optional parts: [{ title, instructions, types: ['MC', 'TF'], topics: ['bonus'], bonus }, …]; numbering restarts in each part
@@ -157,6 +158,7 @@ function examOptions(raw) {
     paperMode: o.paperMode === true,
     paperWorkSpace: ['none', 'quarter', 'half', 'full'].includes(o.paperWorkSpace) ? o.paperWorkSpace : 'half',
     paperEssaySpace: ['quarter', 'half', 'full'].includes(o.paperEssaySpace) ? o.paperEssaySpace : 'half',
+    paperSets: (() => { const n = Math.round(Number(o.paperSets) || 0); return n >= 2 ? Math.min(10, n) : 0; })(),
     paperTwoSided: o.paperTwoSided === true,
     paperPhoto: o.paperPhoto !== false,
     parts: normParts(o.parts),
@@ -678,6 +680,6 @@ module.exports = {
   STATUS, VIOLATION_LABELS, WARNABLE_EVENTS, PING_SLACK_MS, MAX_IMAGE_BYTES, DEFAULT_OPTIONS,
   examOptions, examConfig, questionFromRow, windowStatus,
   normText, parseTF, mcCorrectIndex, normType, validateQuestion, gradeQuestion,
-  blankPointsOf, blankWeights, seededShuffle, attemptQuestions, pickSet, dealPaper, paperCapacity, partIndex, byParts, normParts, isBonus, totalOf, setSummary, rankOf, blankCount, blankKeys, gradeFib, numericSpec, parseNumber, closeSpelling, applyPoints, pointsRule, publicQuestion, normTopic, topicBase, topicMatches,
+  blankPointsOf, blankWeights, seededShuffle, attemptQuestions, pickSet, dealPaper, blankKeysOf: blankKeys, paperCapacity, partIndex, byParts, normParts, isBonus, totalOf, setSummary, rankOf, blankCount, blankKeys, gradeFib, numericSpec, parseNumber, closeSpelling, applyPoints, pointsRule, publicQuestion, normTopic, topicBase, topicMatches,
   driveFileId, externalImageUrl, deviceOf, deviceAllowed,
 };

@@ -177,9 +177,13 @@
     const have = r.students.filter((x) => x.code), missing = r.students.length - have.length;
     const keyed = have.filter((x) => x.keyed_at).length;
     const g = r.group;
-    const capNote = g.capacity == null ? '⚠ Every paper has the <b>same questions</b> (no random set), only shuffled. For different papers, choose "Questions per student" or "pick per topic" in the exam.'
+    let capNote = g.capacity == null ? '⚠ Every paper has the <b>same questions</b> (no random set), only shuffled. For different papers, choose "Questions per student" or "pick per topic" in the exam.'
       : g.papers <= g.capacity ? `✓ Different papers: no two students share a question version until ${g.capacity} papers${g.shared ? ' (in all sections together)' : ''}. Papers made so far: ${g.papers}.`
         : `⚠ ${g.papers} papers but only enough versions for ${g.capacity} without repeating. Some question versions are now given to 2 students (their sets still differ). Add more versions to the bank to avoid this.`;
+    if (g.sets) {
+      const counts = 'ABCDEFGHIJ'.slice(0, g.sets).split('').map((l) => { const c = g.setCounts.find((x) => x.label === l); return 'Set ' + l + ': ' + (c ? c.mine + (g.shared ? ' here, ' + c.n + ' in all sections' : '') : 0); });
+      capNote = `✓ <b>${g.sets} sets</b> (Set A–${'ABCDEFGHIJ'[g.sets - 1]}), given out at random and evenly${g.shared ? ' over all sections' : ''}: ${counts.join(' · ')}.`;
+    }
     el.innerHTML = `<div class="hd"><h3>📝 Papers <span class="muted small">(${have.length} of ${s(r.students.length, 'student')} · ${keyed} keyed in)</span></h3></div><div class="bd">
       <p class="small" style="margin-top:0">${capNote}</p>
       <div class="row" style="gap:8px;flex-wrap:wrap">
@@ -187,13 +191,14 @@
         <button type="button" class="btn${missing ? '' : ' primary'}" id="zipPapers"${have.length ? '' : ' disabled'}>⬇ Download all papers (PDF, one per student)</button>
         <button type="button" class="btn" id="printPapers"${have.length ? '' : ' disabled'}>🖨 Print all papers</button>
         <button type="button" class="btn" id="classList"${have.length ? '' : ' disabled'}>🖨 Class list with codes</button>
+        ${g.sets ? `<button type="button" class="btn" id="setKeys"${have.length ? '' : ' disabled'}>🔑 Answer keys (per set)</button>` : ''}
         <a class="btn" href="/api/teacher/exams/${examId}/papers.csv"${have.length ? '' : ' hidden'}>⬇ Class list (CSV)</a>
         <button type="button" class="btn" id="stations">💻 Key-in station link</button></div>
       <div id="paperProgress" class="small" style="margin-top:6px" hidden></div>
       ${r.exam.published ? '' : '<div class="note warn small" style="margin-top:8px">Publish the exam before exam day: students can only key in their answers while it is published and open.</div>'}
       <details style="margin-top:10px"${have.length && have.length < 60 ? '' : ''}><summary class="small" style="cursor:pointer">Students and their codes</summary>
-        <div class="tablewrap" style="max-height:420px;overflow:auto"><table class="list"><thead><tr><th>Name</th><th>ID number</th><th>Paper code</th><th>Keyed in</th><th></th></tr></thead><tbody>
-        ${r.students.map((x) => `<tr><td>${esc(x.name)}</td><td>${esc(x.student_no || '')}</td><td style="font-family:monospace;font-weight:700">${x.code ? esc(x.code) : '<span class="muted">no paper yet</span>'}</td>
+        <div class="tablewrap" style="max-height:420px;overflow:auto"><table class="list"><thead><tr><th>Name</th><th>ID number</th><th>Paper code</th>${g.sets ? '<th>Set</th>' : ''}<th>Keyed in</th><th></th></tr></thead><tbody>
+        ${r.students.map((x) => `<tr><td>${esc(x.name)}</td><td>${esc(x.student_no || '')}</td><td style="font-family:monospace;font-weight:700">${x.code ? esc(x.code) : '<span class="muted">no paper yet</span>'}</td>${g.sets ? '<td><b>' + esc(x.set_label || '') + '</b></td>' : ''}
           <td>${x.keyed_at ? '✓ ' + esc(fmt(x.keyed_at)) : x.attempt_status === 'IN_PROGRESS' ? '<span class="muted">opened, not sent</span>' : '—'}</td>
           <td class="actions">${x.code ? `<button type="button" class="btn small" data-one="${x.id}" title="This student's paper as a PDF">PDF</button>` : ''}${x.code && !x.keyed_at ? `<button type="button" class="btn small" data-remake="${x.id}" title="A lost or damaged paper: a new paper with a new code (the old code stops working)">New paper</button>` : ''}</td></tr>`).join('')}
         </tbody></table></div></details></div>`;
@@ -206,6 +211,7 @@
       const n = await EWPaper.zipAll(await content(), (i, t) => { prog.textContent = 'Making the PDF files: ' + i + ' of ' + t + '… (keep this tab open)'; });
       toast(n > 1 ? s(n, 'paper') + ' saved in a .zip file' : 'Paper saved');
     });
+    if ($('#setKeys', el)) $('#setKeys', el).onclick = (e) => busy(e.target, async () => { EWPaper.printKeys(await api('/teacher/exams/' + examId + '/papers/keys')); });
     $('#printPapers', el).onclick = (e) => busy(e.target, async () => { await EWPaper.printAll(await content()); });
     $('#classList', el).onclick = (e) => busy(e.target, async () => { EWPaper.printClassList(await content()); });
     $$('[data-one]', el).forEach((b) => b.onclick = () => busy(b, async () => { await EWPaper.zipAll(await content(b.dataset.one)); }));

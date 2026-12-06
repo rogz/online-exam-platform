@@ -69,6 +69,10 @@
 .ewl table{border-collapse:collapse;width:100%;margin-top:10px}
 .ewl th,.ewl td{border:1px solid #333;padding:5px 6px;text-align:left}
 .ewl th{background:#eee}
+.ewl .pp-set{font-weight:700;text-align:center}
+.ewl h2{font-size:16px;margin:18px 0 0}
+.ewl .pp-keyset{break-after:page;page-break-after:always}
+.ewp.pp-cover .pp-setbig{display:inline-block;border:2px solid #111;border-radius:6px;padding:2px 12px;margin-top:6px;font:700 22px/1.2 Arial,Helvetica,sans-serif}
 .ewl .pp-c{font:700 14px "Courier New",Courier,monospace;letter-spacing:1px;white-space:nowrap}
 `;
   function ensureStyle(doc) {
@@ -92,7 +96,7 @@
   }
 
   function blockOf(q, n, ex) {
-    const k = kind(q), b = el('div', 'pp-blk ' + k);
+    const k = kind(q), b = el('div', 'pp-blk pp-k' + k);
     if (k === 'obj') {
       const g = el('div', 'pp-obj');
       g.append(el('div', 'pp-ans'), el('div', 'pp-num', n + '.'));
@@ -139,7 +143,7 @@
 
   function header(ex, paper, pageNo, pages) {
     const h = el('div', 'pp-ph');
-    h.innerHTML = `<div>Name: <b>${esc(paper.name)}</b>${paper.studentNo ? ' &nbsp; ID: <b>' + esc(paper.studentNo) + '</b>' : ''}</div><div>${esc(ex.section || ex.className)}</div><div class="pp-code">${esc(paper.code)}</div>`;
+    h.innerHTML = `<div>Name: <b>${esc(paper.name)}</b>${paper.studentNo ? ' &nbsp; ID: <b>' + esc(paper.studentNo) + '</b>' : ''}</div><div>${esc(ex.section || ex.className)}${paper.set ? ' · <b>Set ' + esc(paper.set) + '</b>' : ''}</div><div class="pp-code">${esc(paper.code)}</div>`;
     return h;
   }
   function footer(ex, paper, pageNo, pages) {
@@ -160,9 +164,9 @@
     const half = Math.ceil(bullets.length / 2);
     pg.innerHTML = `
       <div class="pp-top"><div><div class="pp-sub">${esc(ex.className)}${ex.section ? ' — ' + esc(ex.section) : ''} · ${esc(ex.teacher)}</div><h1>${esc(ex.title)}</h1><div class="pp-sub">${esc(date)}</div></div>
-        <div style="text-align:right"><div class="pp-sub">Paper code</div><div class="pp-bigcode">${esc(paper.code)}</div></div></div>
+        <div style="text-align:right"><div class="pp-sub">Paper code</div><div class="pp-bigcode">${esc(paper.code)}</div>${paper.set ? '<div class="pp-setbig">SET ' + esc(paper.set) + '</div>' : ''}</div></div>
       <div class="pp-stud"><span>Name</span><span class="pp-v">${esc(paper.name)}</span><span>ID number</span><span class="pp-v">${esc(paper.studentNo || ' ')}</span>
-        <span>Course</span><span class="pp-v">${esc(ex.className)}${ex.section ? ' — ' + esc(ex.section) : ''}</span><span>Code</span><span class="pp-v pp-bigcode" style="font-size:22px">${esc(paper.code)}</span></div>
+        <span>Course</span><span class="pp-v">${esc(ex.className)}${ex.section ? ' — ' + esc(ex.section) : ''}</span><span>Code</span><span class="pp-v pp-bigcode" style="font-size:22px">${esc(paper.code)}</span>${paper.set ? '<span>Set</span><span class="pp-v">Set ' + esc(paper.set) + '</span>' : ''}</div>
       <div class="pp-check">✔ Check that this is <b>your</b> paper: your name is above and every page shows the code <b>${esc(paper.code)}</b>. Tell your teacher at once if not.
         This paper has <b>${pages}</b> pages. When you are done, key in your answers with this code.</div>
       <div class="pp-rules">${bullets.length ? '<ul>' + bullets.slice(0, half).map((b) => '<li>' + esc(b) + '</li>').join('') + '</ul><ul>' + bullets.slice(half).map((b) => '<li>' + esc(b) + '</li>').join('') + '</ul>' : ''}${prose.length ? '<p>' + esc(prose.join('\n')) + '</p>' : ''}</div>
@@ -392,12 +396,32 @@
     w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(ex.title)} — class list</title><style>@page{size:8.5in 13in;margin:0}body{margin:0}${CSS}</style></head><body>
       <div class="ewl"><h1>${esc(ex.title)} — class list</h1><div>${esc(ex.className)}${ex.section ? ' — ' + esc(ex.section) : ''} · ${esc(ex.teacher)}${ex.date ? ' · ' + esc(new Date(ex.date).toLocaleDateString()) : ''}</div>
       <p style="margin:8px 0 0">Give each student the paper with their name and code. When they key in their answers, they write the receipt code on their paper and here.</p>
-      <table><thead><tr><th>No.</th><th>Name</th><th>ID number</th><th>Paper code</th><th>Signature</th><th>Receipt code</th></tr></thead><tbody>
-      ${content.papers.map((p, i) => `<tr><td>${i + 1}</td><td>${esc(p.name)}</td><td>${esc(p.studentNo)}</td><td class="pp-c">${esc(p.code)}</td><td style="width:140px"></td><td style="width:100px"></td></tr>`).join('')}
+      <table><thead><tr><th>No.</th><th>Name</th><th>ID number</th><th>Paper code</th>${content.papers.some((p) => p.set) ? '<th>Set</th>' : ''}<th>Signature</th><th>Receipt code</th></tr></thead><tbody>
+      ${content.papers.map((p, i) => `<tr><td>${i + 1}</td><td>${esc(p.name)}</td><td>${esc(p.studentNo)}</td><td class="pp-c">${esc(p.code)}</td>${content.papers.some((q) => q.set) ? '<td class="pp-set">' + esc(p.set) + '</td>' : ''}<td style="width:140px"></td><td style="width:100px"></td></tr>`).join('')}
       </tbody></table></div></body></html>`);
     w.document.close();
     setTimeout(() => w.print(), 400);
   }
 
-  window.EWPaper = { printAll, zipAll, printClassList, layout, _pdfOf: pdfOf, _zipOf: zipOf };
+  /** Answer keys per set (Set A, B, C…), numbered as on the papers, for checking by hand. Teacher only. */
+  function printKeys(r) {
+    const w = window.open('', '_blank');
+    if (!w) throw new Error('The browser blocked the new window. Allow pop-ups for this site and try again.');
+    const sets = r.sets.map((st) => {
+      const P = EWQ.partsOf(st.items, r.exam.parts);
+      const rows = st.items.map((q, i) => {
+        const head = P && P.list[P.at[i].group].first === i ? `<tr><th colspan="3">${esc(P.list[P.at[i].group].title)}</th></tr>` : '';
+        const pts = q.blankPoints ? q.blankPoints.join(' + ') + ' = ' + q.points : q.points;
+        return head + `<tr><td style="width:40px">${P ? P.at[i].n : i + 1}</td><td>${esc(q.answer)}</td><td style="width:90px">${esc(pts)}${q.bonus ? ' bonus' : ''}</td></tr>`;
+      }).join('');
+      return `<div class="ewl pp-keyset"><h1>${esc(r.exam.title)} — answer key, Set ${esc(st.label)}</h1>
+        <div>${esc(r.exam.className)}${r.exam.section ? ' — ' + esc(r.exam.section) : ''} · ${st.papers} paper${st.papers === 1 ? '' : 's'} of Set ${esc(st.label)} in this class · keep this sheet away from students</div>
+        <table><thead><tr><th>No.</th><th>Answer</th><th>Points</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    }).join('');
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(r.exam.title)} — answer keys</title><style>@page{size:8.5in 13in;margin:0}body{margin:0}${CSS}</style></head><body>${sets}</body></html>`);
+    w.document.close();
+    setTimeout(() => w.print(), 400);
+  }
+
+  window.EWPaper = { printAll, zipAll, printClassList, printKeys, layout, _pdfOf: pdfOf, _zipOf: zipOf };
 }());

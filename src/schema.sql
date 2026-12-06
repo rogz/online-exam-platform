@@ -385,6 +385,18 @@ CREATE TABLE IF NOT EXISTS papers (
 );
 CREATE INDEX IF NOT EXISTS papers_exam ON papers (exam_id, student_id);
 CREATE INDEX IF NOT EXISTS papers_group ON papers (group_id);
+-- Paper exams with fixed sets (Set A, B, C…): every student with Set A has the same questions, order and choice letters.
+-- The sets belong to the group (all sections of a shared exam use the same Set A); made once, at the first papers.
+CREATE TABLE IF NOT EXISTS paper_sets (
+  group_id     uuid NOT NULL,
+  label        text NOT NULL,
+  question_ids jsonb NOT NULL,
+  seed         text NOT NULL,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (group_id, label)
+);
+ALTER TABLE papers ADD COLUMN IF NOT EXISTS set_label text;
+ALTER TABLE papers ADD COLUMN IF NOT EXISTS seed text;
 -- Key-in station links (a laptop in the room, no account): only this exam's papers, until the time chosen.
 CREATE TABLE IF NOT EXISTS keyin_links (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),

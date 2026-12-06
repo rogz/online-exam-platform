@@ -234,6 +234,12 @@ For departmental exams (several sections of one course, 200+ students): one teac
   and gets a receipt code to write on the paper. Only once per paper (unless *Allow retake*), only in the exam's
   open/close window, only for the station's section; wrong codes are rate-limited. Paper exams can't be started online.
 
+### Home page (`public/index.html`)
+- Sections: student dashboard picture, how it works, security levels, **NEW: teaching teams and departmental exams**
+  (`shot-team.webp`) and **NEW: grade sheet** (`shot-grades.webp`), features, prices. The pictures are crops of the test
+  screenshots (`/tmp/platform-shots/60-team-inbox.png`, `27-grade-sheet.png`; made-up names only). Remove the *New* pills
+  when they are no longer new.
+
 ### Exam integrity (exam screen, `public/exam/`)
 - **Leaving the exam** (tab switch, minimize, Alt+Tab, clicking another app): voids at once, or after
   On tablets and phones, typing or tapping on the exam page proves the student is there: the page may report "no

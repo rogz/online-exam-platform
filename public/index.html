@@ -38,7 +38,8 @@
   .frame { border-radius: 8px; overflow: hidden; border: 1px solid #c4ced8; box-shadow: 0 18px 44px rgba(30, 50, 80, .18); background: #fff; }
   .frame .chrome { height: 26px; background: #eef1f4; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 6px; padding: 0 10px; }
   .frame .chrome i { width: 9px; height: 9px; border-radius: 50%; background: #c9d1d9; display: block; }
-  .frame img { display: block; width: 100%; height: auto; }
+  .frame img, .frame video { display: block; width: 100%; height: auto; }
+  .frame video { background: #1f5fa8; aspect-ratio: 16 / 9; }
   .caption { text-align: center; color: var(--muted); font-size: 13.5px; margin-top: 12px; }
 
   .how { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
@@ -185,8 +186,9 @@
   <section class="section" aria-labelledby="teamH">
     <div class="split flip">
       <div><div class="frame"><div class="chrome"><i></i><i></i><i></i></div>
-        <img src="/assets/shot-team.webp" width="928" height="556" loading="lazy" alt="The Team page: an exam shared by another teacher waits with Preview, Accept and Decline buttons; below, the team's teachers."></div>
-        <p class="caption">The Team page: an exam shared by a colleague, waiting to be accepted</p></div>
+        <video class="teaser" src="/assets/teaser-team.mp4" poster="/assets/teaser-team.webp" width="1280" height="720" muted loop playsinline controls preload="none"
+          aria-label="A 70-second tour: a teacher makes a paper exam in 3 sets and shares it; another teacher accepts it and publishes it; papers with codes are made and downloaded; a student keys in the answers and gets a receipt code."></video></div>
+        <p class="caption">70-second tour: share, accept, print, key in</p></div>
       <div>
         <span class="newpill">New</span>
         <h2 id="teamH">Teaching teams and departmental exams</h2>
@@ -204,8 +206,9 @@
   <section class="section" aria-labelledby="gradeH">
     <div class="split">
       <div><div class="frame"><div class="chrome"><i></i><i></i><i></i></div>
-        <img src="/assets/shot-grades.webp" width="1096" height="400" loading="lazy" alt="Grade sheet: quizzes and major exams with course outcome codes, weighted points, equivalent grade and PASSED."></div>
-        <p class="caption">The grade sheet: exam scores come in by themselves</p></div>
+        <video class="teaser" src="/assets/teaser-grades.mp4" poster="/assets/teaser-grades.webp" width="1280" height="720" muted loop playsinline controls preload="none"
+          aria-label="A 35-second tour of the grade sheet: categories with weights and CO codes, exam scores filled in automatically, typed scores giving the grade at once, course outcome attainment and grade distribution, Excel download."></video></div>
+        <p class="caption">35-second tour of the grade sheet</p></div>
       <div>
         <span class="newpill">New</span>
         <h2 id="gradeH">A grade sheet for every class</h2>
@@ -346,6 +349,21 @@
   if (!me.site.teacherSignup) document.querySelectorAll('input[value=teacher], [data-signup=teacher]').forEach((el) => { (el.closest('label') || el).hidden = true; });
 
 })();
+</script>
+<script>
+  (function () {
+    var vids = document.querySelectorAll('video.teaser');
+    if (!('IntersectionObserver' in window)) return;
+    var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var io = new IntersectionObserver(function (es) {
+      es.forEach(function (e) {
+        var v = e.target;
+        if (e.isIntersecting && e.intersectionRatio > 0.5) { if (!reduce && !v.dataset.stopped) { v.preload = 'auto'; var p = v.play(); if (p && p.catch) p.catch(function () {}); } }
+        else if (!v.paused) { v._auto = true; v.pause(); }
+      });
+    }, { threshold: [0, 0.5, 1] });
+    vids.forEach(function (v) { io.observe(v); v.addEventListener('pause', function () { if (v._auto) { v._auto = false; return; } v.dataset.stopped = '1'; }); v.addEventListener('play', function () { delete v.dataset.stopped; }); });
+  })();
 </script>
 </body>
 </html>

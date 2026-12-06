@@ -236,9 +236,12 @@ For departmental exams (several sections of one course, 200+ students): one teac
 
 ### Home page (`public/index.html`)
 - Sections: student dashboard picture, how it works, security levels, **NEW: teaching teams and departmental exams**
-  (`shot-team.webp`) and **NEW: grade sheet** (`shot-grades.webp`), features, prices. The pictures are crops of the test
-  screenshots (`/tmp/platform-shots/60-team-inbox.png`, `27-grade-sheet.png`; made-up names only). Remove the *New* pills
-  when they are no longer new.
+  and **NEW: grade sheet**, each with a **teaser video** (`public/assets/teaser-team.mp4` ~70 s, `teaser-grades.mp4`
+  ~35 s, H.264 without sound, posters `teaser-*.webp`), then features and prices. The videos play (muted, looping) only
+  while on screen and aren't downloaded before (`preload="none"`; a visitor who pauses one keeps it paused; reduced
+  motion: no autoplay). They are recorded from the real site with made-up people by `node tools/teaser-video.js`
+  (Playwright + ffmpeg, a throw-away database; captions and a visible pointer are drawn on the page): re-record when
+  those screens change. Remove the *New* pills when they are no longer new.
 
 ### Exam integrity (exam screen, `public/exam/`)
 - **Leaving the exam** (tab switch, minimize, Alt+Tab, clicking another app): voids at once, or after

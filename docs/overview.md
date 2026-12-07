@@ -247,6 +247,10 @@ For departmental exams (several sections of one course, 200+ students): one teac
     me" (reopening doesn't restart it; reopening after deadline + 1 min → `TIME_UP`, the teacher gives more time with
     Help → extra minutes); a countdown on the answer/review screens; at zero the typed answers are sent by themselves
     (`timeUp`, event "sent by itself"); a submit more than 2 min after the deadline is still graded but marked *Late*.
+  - **Students also type their essays** (`paperTypeEssays`, off by default): a text box per essay on the key-in page
+    ("word for word as on your paper"; word count; shown on the check screen); saved as the essay answer, still graded
+    by the teacher (Answers, or the essay grading sheet, which then has the text). The teacher compares it with the
+    paper. Off: essays stay on the paper and anything sent for an essay is dropped by the server.
   Decision: these replace "no integrity checks at key-in" — the key-in page shows the question text, so without them
   a student keying in from their own account later could look up or re-solve answers.
 

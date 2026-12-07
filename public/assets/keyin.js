@@ -108,7 +108,7 @@
   const label = (nb) => (nb.part ? nb.part.short + ' · ' : '') + 'No. ' + nb.n;
   function answered(q) {
     const v = cur.answers[q.id];
-    if (q.type === 'ESSAY') return true;
+    if (q.type === 'ESSAY') return !cur.typeEssays || String(v || '').trim() !== '';
     if (q.type === 'FIB' && (q.text.match(/_{3,}/g) || []).length > 1) { try { return JSON.parse(v || '[]').every((x) => String(x || '').trim()); } catch (e) { return false; } }
     return v !== undefined && String(v).trim() !== '';
   }
@@ -118,7 +118,7 @@
     const nbs = numbers();
     screen.innerHTML = `<h1 style="margin-bottom:2px">${esc(cur.title)}</h1>
       <p class="muted" style="margin-top:0">${esc(cur.name)} · Paper ${esc(cur.code)}</p>
-      <div class="notice info">Copy each answer <b>from your paper</b>. The numbers and the letters of the choices are the same as on your paper. Essays and solutions stay on the paper; your teacher grades them there.
+      <div class="notice info">Copy each answer <b>from your paper</b>. The numbers and the letters of the choices are the same as on your paper. ${cur.typeEssays ? 'Type your essays <b>word for word</b> as on your paper; your teacher compares them with it.' : 'Essays and solutions stay on the paper; your teacher grades them there.'}
         ${cur.flagLeave ? '<br><b>Stay on this page</b> until you submit: leaving it (another tab or app) is noted for your teacher.' : ''}
         ${cur.deadlineMs ? '<br>When the time is up, what you have typed is sent by itself.' : ''}</div>
       ${leftNote()}
@@ -169,6 +169,17 @@
         inp.style.marginTop = '6px';
         inp.oninput = () => { cur.answers[q.id] = inp.value; mark(); };
         d.appendChild(inp);
+      } else if (cur.typeEssays) {
+        // essays typed too: word for word as on the paper (the teacher compares them with it)
+        EWQ.setText(text, q.text);
+        const ta = document.createElement('textarea'); ta.className = 'kessay'; ta.rows = 8; ta.spellcheck = false;
+        ta.setAttribute('aria-label', 'Your essay for number ' + nb.n); ta.value = cur.answers[q.id] || '';
+        ta.placeholder = 'Type your essay exactly as you wrote it on your paper.';
+        const wc = document.createElement('div'); wc.className = 'small muted';
+        const words = () => { const n = (ta.value.trim().match(/\S+/g) || []).length; wc.textContent = n + ' word' + (n === 1 ? '' : 's') + ' · type it exactly as on your paper: your teacher compares the two'; };
+        ta.oninput = () => { cur.answers[q.id] = ta.value; words(); mark(); };
+        words();
+        d.append(ta, wc);
       } else {
         EWQ.setText(text, q.text);
         const n = document.createElement('p'); n.className = 'small muted'; n.textContent = '✍ Essay: answered on your paper. Nothing to type here.';
@@ -188,7 +199,11 @@
   // ── 4. Check before sending ──
   function shown(q) {
     const v = cur.answers[q.id];
-    if (q.type === 'ESSAY') return '<span class="muted">on the paper</span>';
+    if (q.type === 'ESSAY') {
+      if (!cur.typeEssays) return '<span class="muted">on the paper</span>';
+      const t = String(v || '').trim(), n = (t.match(/\S+/g) || []).length;
+      return t ? esc(t.length > 140 ? t.slice(0, 140) + '…' : t) + ' <span class="muted">(' + n + ' word' + (n === 1 ? '' : 's') + ')</span>' : '';
+    }
     if (q.type === 'MC') { const i = q.choices.findIndex((c) => c.key === v); return i < 0 ? '' : '<b>' + String.fromCharCode(65 + i) + '</b>'; }
     if (q.type === 'TF') return v ? '<b>' + (v === 'TRUE' ? 'True' : 'False') + '</b>' : '';
     if (q.type === 'FIB' && (q.text.match(/_{3,}/g) || []).length > 1) {

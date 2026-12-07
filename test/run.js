@@ -2248,6 +2248,45 @@ fs.mkdirSync(SHOTS, { recursive: true });
       await setOpt({ paperKeyinMinutes: 0 });
     }
 
+    // essays typed at key-in (option): saved for the teacher to compare with the paper; without the option they are not taken
+    {
+      const ess = await post(teacher, '/api/teacher/questions/import', { csv: toCsv([['QuestionID', 'Type', 'Question', 'Answer', 'Points', 'Topic', 'Folder'],
+        ['ESS-1', 'ESSAY', 'Explain why a long line is modelled with distributed parameters.', '', '10', 'Essay', 'EEE 130 Exam 2'],
+        ['ESS-TF', 'TF', 'Corona loss increases in wet weather.', 'TRUE', '1', 'Essay', 'EEE 130 Exam 2']]) });
+      ok(ess.created === 2, 'an essay question for a paper exam');
+      const eids = (await db.many(`SELECT id FROM questions WHERE code IN ('ESS-1', 'ESS-TF') ORDER BY code`)).map((r) => r.id);
+      const ex = (await post(teacher, '/api/teacher/exams', { classId: mariaCls.id, title: 'EEE 130 Essay Quiz', questionIds: eids,
+        startAt: new Date(Date.now() - 3600e3).toISOString(), endAt: new Date(Date.now() + 864e5).toISOString(),
+        options: { paperMode: true, paperPhoto: false, paperTypeEssays: true } })).exam;
+      await post(teacher, '/api/teacher/exams/' + ex.id, { publish: true });
+      await post(teacher, '/api/teacher/exams/' + ex.id + '/papers', { make: true });
+      const jp = await dbOne(`SELECT p.* FROM papers p JOIN users u ON u.id = p.student_id WHERE p.exam_id = $1 AND u.email = 'juan@student.edu'`, [ex.id]);
+      await student.goto(BASE + '/keyin'); await student.waitForSelector('#code');
+      await student.fill('#code', jp.code); await student.click('#codeForm button'); await student.waitForSelector('#yes');
+      await student.click('#yes'); await student.waitForSelector('.kq');
+      ok(await student.$('textarea.kessay') !== null, 'with "students also type their essays", the key-in page has a box for each essay');
+      const essayText = 'The line is long compared with the wavelength, so R, L, G and C are spread along it.';
+      await student.fill('textarea.kessay', essayText);
+      await (await student.$('.kq input[value=TRUE]')).check();
+      await student.click('#review'); await student.waitForSelector('.review');
+      ok((await student.textContent('.review')).includes('spread along it') && (await student.textContent('.review')).includes('words'), 'the check screen shows the typed essay with its word count');
+      await student.click('#send'); await student.waitForSelector('.receipt');
+      const er = await dbOne(`SELECT r.student_answer, r.points_earned, a.pending_essays FROM responses r JOIN attempts a ON a.id = r.attempt_id WHERE a.paper_id = $1 AND r.type = 'ESSAY'`, [jp.id]);
+      ok(er && er.student_answer === essayText && er.points_earned === null && er.pending_essays === 1, 'the typed essay is saved for the teacher, to be graded');
+      // the option off: an essay sent anyway is not taken (it stays on the paper)
+      const ex2 = (await post(teacher, '/api/teacher/exams', { classId: mariaCls.id, title: 'EEE 130 Essay Quiz B', questionIds: eids,
+        startAt: new Date(Date.now() - 3600e3).toISOString(), endAt: new Date(Date.now() + 864e5).toISOString(),
+        options: { paperMode: true, paperPhoto: false } })).exam;
+      await post(teacher, '/api/teacher/exams/' + ex2.id, { publish: true });
+      await post(teacher, '/api/teacher/exams/' + ex2.id + '/papers', { make: true });
+      const jp2 = await dbOne(`SELECT p.* FROM papers p JOIN users u ON u.id = p.student_id WHERE p.exam_id = $1 AND u.email = 'juan@student.edu'`, [ex2.id]);
+      const op2 = await post(student, '/api/keyin', { action: 'open', code: jp2.code, env: {} });
+      ok(op2.typeEssays === false, 'without the option the key-in page says essays stay on the paper');
+      await post(student, '/api/keyin', { action: 'submit', code: jp2.code, attemptId: op2.attemptId, answers: { [eids[0]]: 'typed anyway' } });
+      const r2 = await dbOne(`SELECT r.student_answer FROM responses r JOIN attempts a ON a.id = r.attempt_id WHERE a.paper_id = $1 AND r.type = 'ESSAY'`, [jp2.id]);
+      ok(r2 && !r2.student_answer, 'without the option an essay sent anyway is not taken');
+    }
+
     // the author changes the exam: Ana sees the update and takes it
     const pxRow = await dbOne('SELECT * FROM exams WHERE id = $1', [px.id]);
     await post(teacher, '/api/teacher/exams/' + px.id, { classId: pxRow.class_id, title: 'EEE 130 Exam 2 (final)', questionIds: pxRow.question_ids, topicCounts: pxRow.topic_counts, instructions: pxRow.instructions,

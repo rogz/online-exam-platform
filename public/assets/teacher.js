@@ -684,6 +684,7 @@
             <div class="small" style="margin:10px 0 2px"><b>Keying in the answers</b></div>
             <label class="check"><input type="checkbox" id="oKeyLeave"${o.paperFlagLeave !== false ? ' checked' : ''}> <span>Note when a student leaves the key-in page (another tab or app) <span class="muted">(shown in Results; it never stops them)</span></span></label>
             <label class="check"><input type="checkbox" id="oKeyStation"${o.paperStationOnly ? ' checked' : ''}> <span>Key in only at the key-in station <span class="muted">(the link you open on the room laptops: Results → Papers → Key-in station link; students can't key in from their own accounts)</span></span></label>
+            <label class="check"><input type="checkbox" id="oKeyEssay"${o.paperTypeEssays ? ' checked' : ''}> <span>Students also type their essays when keying in <span class="muted">(word for word from their paper; you compare them with the paper they hand in, and the typed essays are in the essay grading sheet. Give more key-in time if you set a limit)</span></span></label>
             <div class="row" style="gap:6px;align-items:center;margin:4px 0 6px"><label for="oKeyMin" style="margin:0">Time limit for keying in</label>
               <input type="number" id="oKeyMin" min="0" max="180" value="${o.paperKeyinMinutes || 0}" style="width:80px"> <span class="small">minutes</span>
               <span class="small muted">(0 = no limit; counts from "Yes, this is me"; when time is up, what was typed is sent by itself. About 1 minute per 5 questions is enough to copy answers.)</span></div>
@@ -1011,7 +1012,7 @@
         keepGoingOffline: ($('input[name=eNet]:checked') || {}).value !== 'STRICT', offlineSubmitMinutes: $('#oOfflineMin').value, showRank: $('#oRank').checked,
         offlineMode: ($('input[name=eNet]:checked') || {}).value === 'OFFLINE',
         paperMode: ($('input[name=eNet]:checked') || {}).value === 'PAPER', paperWorkSpace: $('#oWork').value, paperEssaySpace: $('#oEssay').value, paperPhoto: $('#oPhoto').checked, paperTwoSided: $('#oTwoSided').checked, paperSets: Number($('#oSets').value) || 0, paperHideSet: $('#oHideSet').checked,
-        paperFlagLeave: $('#oKeyLeave').checked, paperStationOnly: $('#oKeyStation').checked, paperKeyinMinutes: Number($('#oKeyMin').value) || 0,
+        paperFlagLeave: $('#oKeyLeave').checked, paperStationOnly: $('#oKeyStation').checked, paperKeyinMinutes: Number($('#oKeyMin').value) || 0, paperTypeEssays: $('#oKeyEssay').checked,
         securityLevel: secLevel, requireSEB: $('#oSEB').checked, requireFullscreen: $('#oFs').checked,
         handsCamera: $('#oHands').checked && $('#eFace').value === 'ALWAYS', faceChecks: $('#oFaceChecks').checked, blockVirtualCamera: $('#oVirt').checked,
         audioClips: $('#oAudio').checked, audioMinutes: $('#oAudioMin').value,

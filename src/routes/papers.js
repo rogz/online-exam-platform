@@ -336,7 +336,7 @@ keyin.post('/', async (req, res) => {
     const byId = new Map(pool.map((q) => [q.id, q]));
     const items = paperItems(exam, byId, p, (q) => '/api/keyin/image?a=' + a.id + '&q=' + q.id);
     return res.json({ ok: true, attemptId: a.id, title: x.title, name: p.name, code: p.code, parts: exam.options.parts, questions: items,
-      deadline: a.deadline || null, serverNow: new Date(), flagLeave: exam.options.paperFlagLeave });
+      deadline: a.deadline || null, serverNow: new Date(), flagLeave: exam.options.paperFlagLeave, typeEssays: exam.options.paperTypeEssays });
   }
   if (b.action === 'left') {
     // the student left the key-in page (another tab or app) and came back: noted for the teacher, never stops them
@@ -358,6 +358,10 @@ keyin.post('/', async (req, res) => {
       if (!a) throw fail(404, 'NO_ATTEMPT', 'Open your paper again.');
       if (a.status !== 'IN_PROGRESS') throw fail(409, 'DONE', 'These answers were already keyed in.');
       const answers = b.answers && typeof b.answers === 'object' && !Array.isArray(b.answers) ? b.answers : {};
+      if (!exam.options.paperTypeEssays) {
+        const essays = await t.query(`SELECT id FROM questions WHERE id = ANY($1::uuid[]) AND type = 'ESSAY'`, [p.question_ids]);
+        essays.rows.forEach((r) => { delete answers[r.id]; });
+      }
       // past the key-in time limit (2 minutes of grace for a slow connection): still graded, but marked Late for the teacher
       const late = !!a.deadline && Date.now() > new Date(a.deadline).getTime() + 120000;
       const r = await require('./attempt').gradeAttempt(t.query, a, exam, answers, { now: new Date(), late });

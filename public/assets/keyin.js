@@ -61,6 +61,7 @@
       <h1 style="margin:10px 0 0">Is this you?</h1>
       <div class="who">${esc(p.name)}</div>
       <div class="muted">${p.studentNo ? 'ID number ' + esc(p.studentNo) + ' · ' : ''}Paper ${esc(p.code)}${p.set ? ' · <b>Set ' + esc(p.set) + '</b>' : ''}</div>
+      ${p.minutes ? `<div class="notice warn" style="margin-top:14px">You have <b>${p.minutes} minute${p.minutes === 1 ? '' : 's'}</b> to key in your answers, starting when you click Yes. Have your paper ready.</div>` : ''}
       ${p.photo ? `<div class="camwrap" id="cam"><video id="video" muted playsinline autoplay></video></div>
         <p class="small muted" id="camNote">A photo of you is taken when you click Yes, so your teacher can see who keyed in these answers.</p>` : ''}
       <div id="kerr" class="notice bad" hidden></div>
@@ -91,8 +92,9 @@
       stopCam();
       try {
         const r = await api({ action: 'open', code: cur.code, photo, noPhoto: photo ? '' : camProblem || 'camera not ready', env: { userAgent: navigator.userAgent, device: deviceType() } });
-        Object.assign(cur, r, { answers: {} });
-        answerScreen();
+        Object.assign(cur, r, { answers: {}, leftN: 0, sending: false,
+          deadlineMs: r.deadline ? new Date(r.deadline).getTime() - (new Date(r.serverNow).getTime() - Date.now()) : 0 });
+        answerScreen(); tick();
       } catch (x) { err(x.message); $('#yes').disabled = false; }
     };
   }
@@ -116,9 +118,12 @@
     const nbs = numbers();
     screen.innerHTML = `<h1 style="margin-bottom:2px">${esc(cur.title)}</h1>
       <p class="muted" style="margin-top:0">${esc(cur.name)} · Paper ${esc(cur.code)}</p>
-      <div class="notice info">Copy each answer <b>from your paper</b>. The numbers and the letters of the choices are the same as on your paper. Essays and solutions stay on the paper; your teacher grades them there.</div>
+      <div class="notice info">Copy each answer <b>from your paper</b>. The numbers and the letters of the choices are the same as on your paper. Essays and solutions stay on the paper; your teacher grades them there.
+        ${cur.flagLeave ? '<br><b>Stay on this page</b> until you submit: leaving it (another tab or app) is noted for your teacher.' : ''}
+        ${cur.deadlineMs ? '<br>When the time is up, what you have typed is sent by itself.' : ''}</div>
+      ${leftNote()}
       <div id="qs"></div>
-      <div class="sticky-bar"><span class="small muted" id="count"></span><button class="btn primary big" id="review">Check my answers</button></div>`;
+      <div class="sticky-bar"><span class="small muted" id="count"></span>${timerEl()}<button class="btn primary big" id="review">Check my answers</button></div>`;
     const box = $('#qs');
     cur.questions.forEach((q, i) => {
       const nb = nbs[i];
@@ -198,27 +203,31 @@
     const empty = cur.questions.filter((q) => !answered(q)).length;
     screen.innerHTML = `<h1 style="margin-bottom:2px">Check your answers</h1>
       <p class="muted" style="margin-top:0">${esc(cur.name)} · Paper ${esc(cur.code)}. Compare each line with your paper.</p>
+      ${leftNote()}
       ${empty ? `<div class="notice warn">${empty} not answered. Go back if you have an answer for ${empty === 1 ? 'it' : 'them'} on your paper.</div>` : ''}
       <table class="review" style="width:100%;border-collapse:collapse"><tbody>
       ${cur.questions.map((q, i) => `<tr><td style="white-space:nowrap">${esc(label(nbs[i]))}</td><td>${shown(q) || '<span class="none">not answered</span>'}</td></tr>`).join('')}
       </tbody></table>
       <div id="kerr" class="notice bad" hidden></div>
-      <div class="sticky-bar"><button class="btn big" id="back">← Go back and fix</button><button class="btn primary big" id="send">Submit my answers</button></div>`;
+      <div class="sticky-bar"><button class="btn big" id="back">← Go back and fix</button>${timerEl()}<button class="btn primary big" id="send">Submit my answers</button></div>`;
     $('#back').onclick = () => answerScreen();
     $('#send').onclick = async () => {
-      if (!confirm('Submit your answers? You can\'t change them after this.')) return;
-      $('#send').disabled = true; err('');
+      inDialog = true; const yes = confirm('Submit your answers? You can\'t change them after this.'); inDialog = false;
+      if (!yes || !cur || cur.sending) return;
+      $('#send').disabled = true; err(''); cur.sending = true;
       try { doneScreen(await api({ action: 'submit', code: cur.code, attemptId: cur.attemptId, answers: cur.answers })); }
-      catch (x) { err(x.message); $('#send').disabled = false; }
+      catch (x) { err(x.message); $('#send').disabled = false; if (cur) cur.sending = false; }
     };
+    tick();
   }
 
   // ── 5. Received ──
-  function doneScreen(r) {
+  function doneScreen(r, timeUp) {
     const name = cur.name;
     cur = null;
     const res = r.result;
     screen.innerHTML = `<div class="center"><div class="bigok">✅</div><h1>Your answers were received</h1>
+      ${timeUp ? '<p class="notice warn">The time for keying in was up, so what you had typed was sent.</p>' : ''}
       <p>${esc(name)}</p>
       <p class="muted" style="margin-bottom:4px">Receipt code (write it on the first page of your paper):</p><div class="receipt">${esc(r.receipt)}</div>
       ${res ? `<p>Score so far: <b>${res.score} / ${res.max}</b>${res.pending ? ' (essays and solutions are still to be graded)' : ''}</p>` : ''}
@@ -226,6 +235,46 @@
       ${station ? '<p><button class="btn primary big" id="next">Next student</button></p><p class="small muted">This screen clears itself in 30 seconds.</p>' : '<p><a class="btn big" href="/student">Back to My Exams</a></p>'}</div>`;
     if (station) { $('#next').onclick = () => codeScreen(); resetTimer = setTimeout(() => codeScreen(), 30000); }
   }
+
+  // ── Key-in time limit: a countdown; at zero, what was typed is sent by itself ──
+  const timerEl = () => (cur && cur.deadlineMs ? '<span class="ktime" id="ktime" style="font-weight:700;font-variant-numeric:tabular-nums"></span>' : '');
+  function tick() {
+    const el = $('#ktime');
+    if (!cur || !cur.deadlineMs || !cur.attemptId) return;
+    const left = Math.max(0, cur.deadlineMs - Date.now());
+    if (el) {
+      const s = Math.ceil(left / 1000);
+      el.textContent = '⏱ ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + ' left';
+      el.style.color = s <= 60 ? 'var(--bad, #c0392b)' : '';
+    }
+    if (left <= 0 && !cur.sending) timeUp();
+  }
+  async function timeUp() {
+    cur.sending = true;
+    try { doneScreen(await api({ action: 'submit', code: cur.code, attemptId: cur.attemptId, answers: cur.answers, timeUp: true }), true); }
+    catch (x) {
+      // not sent (no internet?): keep the answers on screen and let them try again
+      screen.insertAdjacentHTML('afterbegin', '<div class="notice bad" id="tuErr">Time is up, but your answers could not be sent: ' + esc(x.message) + ' <button class="btn small" id="tuRetry">Try again</button></div>');
+      $('#tuRetry').onclick = () => { $('#tuErr').remove(); timeUp(); };
+    }
+  }
+  setInterval(tick, 500);
+
+  // ── Leaving the key-in page (another tab or app): noted for the teacher, if the exam asks for it ──
+  let awayAt = 0, inDialog = false;
+  const leftNote = () => (cur && cur.leftN ? `<div class="notice warn" id="kleft">You left this page ${cur.leftN} time${cur.leftN === 1 ? '' : 's'}. Your teacher can see this.</div>` : '<div id="kleft" hidden></div>');
+  function away() { if (cur && cur.attemptId && cur.flagLeave && !cur.sending && !inDialog && !awayAt) awayAt = Date.now(); }
+  function back() {
+    if (!awayAt) return;
+    const secs = (Date.now() - awayAt) / 1000; awayAt = 0;
+    if (!cur || !cur.attemptId || cur.sending || secs < 1) return;
+    cur.leftN++;
+    const el = $('#kleft'); if (el) el.outerHTML = leftNote();
+    api({ action: 'left', code: cur.code, attemptId: cur.attemptId, seconds: secs }).catch(() => {});
+  }
+  document.addEventListener('visibilitychange', () => (document.visibilityState === 'hidden' ? away() : back()));
+  window.addEventListener('blur', away);
+  window.addEventListener('focus', back);
 
   // a station left on someone's answers for 20 minutes goes back to the start (nothing is sent)
   let idle = Date.now();

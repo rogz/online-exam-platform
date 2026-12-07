@@ -66,6 +66,9 @@ const DEFAULT_OPTIONS = {
   paperHideSet: false,     // paper sets: don't show the set on the papers, printed class list or key-in screen (only the teacher sees it)
   paperTwoSided: false,    // paper: printed on both sides, so the back of the cover page is left blank
   paperPhoto: true,        // key-in: take a photo of the student before they key in
+  paperFlagLeave: true,    // key-in: note each time the student leaves the key-in page (another tab or app); never stops them
+  paperStationOnly: false, // key-in only at a key-in station link (not from the students' own accounts)
+  paperKeyinMinutes: 0,    // key-in time limit in minutes, counted from "Yes, this is me" (0 = none)
   parts: [],               // optional parts: [{ title, instructions, types: ['MC', 'TF'], topics: ['bonus'], bonus }, …]; numbering restarts in each part
 };
 
@@ -163,6 +166,9 @@ function examOptions(raw) {
     paperHideSet: o.paperHideSet === true,
     paperTwoSided: o.paperTwoSided === true,
     paperPhoto: o.paperPhoto !== false,
+    paperFlagLeave: o.paperFlagLeave !== false,
+    paperStationOnly: o.paperStationOnly === true,
+    paperKeyinMinutes: Math.max(0, Math.min(180, Math.round(Number(o.paperKeyinMinutes) || 0))),
     parts: normParts(o.parts),
   };
 }

@@ -276,6 +276,9 @@ async function paperFor(sc, rawCode) {
   const now = new Date();
   if (exam.start && now < exam.start) throw fail(403, 'NOT_OPEN', 'Keying in opens on ' + fmtDate(exam.start, (await getSettings()).timeZone) + '.');
   if (exam.end && now > exam.end) throw fail(403, 'CLOSED', 'Keying in for this exam has closed. Ask your teacher.');
+  if (!sc.station && exam.options.paperStationOnly) {
+    throw fail(403, 'STATION_ONLY', 'For this exam, answers are keyed in only at the key-in laptop in the room, not from your own account. Ask your teacher.');
+  }
   if (!sc.station) {
     const enrolled = await db.one('SELECT 1 FROM enrollments WHERE class_id = $1 AND student_id = $2', [x.class_id, p.student_id]);
     if (!enrolled) throw fail(403, 'NOT_ENROLLED', 'You are no longer in this class.');
@@ -302,7 +305,8 @@ keyin.post('/', async (req, res) => {
   if (b.action === 'lookup') {
     // the name on the paper, so the student can confirm it is theirs
     return res.json({ ok: true, name: p.name, studentNo: p.student_no || '', title: x.title, className: x.class_name + (x.class_section ? ' — ' + x.class_section : ''),
-      code: p.code, set: exam.options.paperHideSet ? '' : p.set_label || '', done: prior ? { at: prior.submitted_at } : null, photo: exam.options.paperPhoto });
+      code: p.code, set: exam.options.paperHideSet ? '' : p.set_label || '', done: prior ? { at: prior.submitted_at } : null, photo: exam.options.paperPhoto,
+      minutes: exam.options.paperKeyinMinutes, flagLeave: exam.options.paperFlagLeave });
   }
   if (prior) throw fail(409, 'DONE', 'The answers of this paper were already keyed in (' + fmtDate(prior.submitted_at, (await getSettings()).timeZone) + '). If this is wrong, ask your teacher.');
   if (b.action === 'open') {
@@ -310,9 +314,13 @@ keyin.post('/', async (req, res) => {
     const env = b.env || {};
     let a = await db.one(`SELECT * FROM attempts WHERE paper_id = $1 AND status = 'IN_PROGRESS' ORDER BY started_at DESC LIMIT 1`, [p.id]);
     if (!a) {
-      a = await db.one(`INSERT INTO attempts (exam_id, student_id, status, user_agent, device, last_seen, paper_id, fixed_question_ids)
-          VALUES ($1, $2, 'IN_PROGRESS', $3, $4, now(), $5, $6) RETURNING *`,
-      [x.id, p.student_id, str(env.userAgent || req.get('user-agent'), 300), str(env.device, 20) || null, p.id, JSON.stringify(p.question_ids)]);
+      // with a key-in time limit, the clock starts now (opening the paper again later does not restart it)
+      const mins = exam.options.paperKeyinMinutes;
+      a = await db.one(`INSERT INTO attempts (exam_id, student_id, status, user_agent, device, last_seen, paper_id, fixed_question_ids, deadline)
+          VALUES ($1, $2, 'IN_PROGRESS', $3, $4, now(), $5, $6, CASE WHEN $7::int > 0 THEN now() + make_interval(mins => $7::int) END) RETURNING *`,
+      [x.id, p.student_id, str(env.userAgent || req.get('user-agent'), 300), str(env.device, 20) || null, p.id, JSON.stringify(p.question_ids), mins]);
+    } else if (a.deadline && Date.now() > new Date(a.deadline).getTime() + 60000) {
+      throw fail(403, 'TIME_UP', 'The time for keying in this paper is up. Ask your teacher: they can give you more time (Results → this student → Help).');
     }
     const where = sc.station ? 'a key-in station' + (sc.label ? ' (' + sc.label + ')' : '') : 'the student\'s own account';
     await db.query('INSERT INTO violations (attempt_id, event, detail) VALUES ($1, $2, $3)', [a.id, 'KEYIN', 'Opened the paper ' + p.code + ' for keying in, at ' + where + '.']);
@@ -327,7 +335,21 @@ keyin.post('/', async (req, res) => {
     const pool = await poolOf((s2, p2) => db.query(s2, p2), exam);
     const byId = new Map(pool.map((q) => [q.id, q]));
     const items = paperItems(exam, byId, p, (q) => '/api/keyin/image?a=' + a.id + '&q=' + q.id);
-    return res.json({ ok: true, attemptId: a.id, title: x.title, name: p.name, code: p.code, parts: exam.options.parts, questions: items });
+    return res.json({ ok: true, attemptId: a.id, title: x.title, name: p.name, code: p.code, parts: exam.options.parts, questions: items,
+      deadline: a.deadline || null, serverNow: new Date(), flagLeave: exam.options.paperFlagLeave });
+  }
+  if (b.action === 'left') {
+    // the student left the key-in page (another tab or app) and came back: noted for the teacher, never stops them
+    if (!exam.options.paperFlagLeave || !isUuid(b.attemptId)) return res.json({ ok: true });
+    const a = await db.one(`SELECT id, status FROM attempts WHERE id = $1 AND paper_id = $2`, [b.attemptId, p.id]);
+    if (!a || a.status !== 'IN_PROGRESS') return res.json({ ok: true });
+    const n = (await db.one(`SELECT count(*)::int AS n FROM violations WHERE attempt_id = $1 AND event = 'LEFT_WINDOW'`, [a.id])).n;
+    if (n < 100) {
+      const secs = Math.max(0, Math.min(86400, Math.round(Number(b.seconds) || 0)));
+      await db.query('INSERT INTO violations (attempt_id, event, detail) VALUES ($1, $2, $3)', [a.id, 'LEFT_WINDOW',
+        'Recorded: left the key-in page (another tab or app) for ' + (secs >= 60 ? Math.floor(secs / 60) + ' min ' + (secs % 60) + ' s' : secs + ' s') + '.']);
+    }
+    return res.json({ ok: true });
   }
   if (b.action === 'submit') {
     if (!isUuid(b.attemptId)) throw fail(400, 'BAD_INPUT', 'Open your paper again.');
@@ -336,11 +358,14 @@ keyin.post('/', async (req, res) => {
       if (!a) throw fail(404, 'NO_ATTEMPT', 'Open your paper again.');
       if (a.status !== 'IN_PROGRESS') throw fail(409, 'DONE', 'These answers were already keyed in.');
       const answers = b.answers && typeof b.answers === 'object' && !Array.isArray(b.answers) ? b.answers : {};
-      const r = await require('./attempt').gradeAttempt(t.query, a, exam, answers, { now: new Date() });
+      // past the key-in time limit (2 minutes of grace for a slow connection): still graded, but marked Late for the teacher
+      const late = !!a.deadline && Date.now() > new Date(a.deadline).getTime() + 120000;
+      const r = await require('./attempt').gradeAttempt(t.query, a, exam, answers, { now: new Date(), late });
       r.receipt = crypto.createHash('sha256').update(p.id + ':' + a.id + ':' + JSON.stringify(answers)).digest('hex').slice(0, 6).toUpperCase();
       await t.query('UPDATE attempts SET receipt = $1 WHERE id = $2', [r.receipt, a.id]);
       await t.query('UPDATE papers SET keyed_at = now() WHERE id = $1', [p.id]);
-      await t.query('INSERT INTO violations (attempt_id, event, detail) VALUES ($1, $2, $3)', [a.id, 'KEYIN', 'Answers keyed in (' + Object.keys(answers).length + ' answered).']);
+      await t.query('INSERT INTO violations (attempt_id, event, detail) VALUES ($1, $2, $3)', [a.id, 'KEYIN', 'Answers keyed in (' + Object.keys(answers).length + ' answered)' +
+        (late ? '; CHECK: sent ' + Math.round((Date.now() - new Date(a.deadline).getTime()) / 60000) + ' min after the key-in time limit' : b.timeUp ? '; sent by itself when the key-in time was up' : '') + '.']);
       return r;
     });
     return res.json({ ok: true, received: true, receipt: out.receipt, result: exam.showScore && !sc.station ? { score: out.score, max: out.max, percent: out.percent, pending: out.pending } : null });

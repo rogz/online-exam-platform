@@ -2080,6 +2080,14 @@ fs.mkdirSync(SHOTS, { recursive: true });
     await teacher.goto(BASE + '/teacher#exam/' + px.id); await teacher.waitForSelector('#paperMore:not([hidden])');
     const hiddenOnline = await teacher.evaluate(() => ({ sec: document.querySelector('[data-online] #secLevels').closest('fieldset').hidden, limit: document.getElementById('eLimit').closest('.field').hidden,
       pass: document.getElementById('ePass').closest('.field').hidden, hint: !document.querySelector('[data-paper]').hidden }));
+    const keyDefaults = await teacher.evaluate(() => document.getElementById('oKeyLeave').checked && !document.getElementById('oKeyStation').checked && document.getElementById('oKeyMin').value === '0');
+    await teacher.check('#oKeyStation'); await teacher.fill('#oKeyMin', '15');
+    await teacher.click('#saveBtn'); await toastSays(teacher, 'Saved');
+    const keyOpts = (await dbOne('SELECT options FROM exams WHERE id = $1', [px.id])).options;
+    ok(keyDefaults && keyOpts.paperStationOnly === true && keyOpts.paperKeyinMinutes === 15 && keyOpts.paperFlagLeave === true && keyOpts.paperMode === true,
+      'key-in settings in the editor (leaving the page noted by default; station only and a time limit saved when chosen)');
+    await db.query(`UPDATE exams SET options = options || '{"paperStationOnly": false, "paperKeyinMinutes": 0}'::jsonb WHERE id = $1`, [px.id]);
+    await teacher.goto(BASE + '/teacher#exam/' + px.id); await teacher.waitForSelector('#paperMore:not([hidden])');
     await teacher.click('input[name=eNet][value=ONLINE]');
     const shownOnline = await teacher.evaluate(() => !document.getElementById('eLimit').closest('.field').hidden && !document.querySelector('[data-online] #secLevels').closest('fieldset').hidden);
     ok(hiddenOnline.sec && hiddenOnline.limit && hiddenOnline.pass && hiddenOnline.hint && shownOnline, 'for printed papers the editor hides the time limit, password and security settings (they come back for an online exam)');
@@ -2195,6 +2203,50 @@ fs.mkdirSync(SHOTS, { recursive: true });
     const own = await post(student, '/api/keyin', { action: 'lookup', code: rosaPaper.code });
     ok(own.code === 'NOT_YOURS', 'a signed-in student can\'t use another student\'s code');
     if (juanPaper) ok((await post(student, '/api/keyin', { action: 'lookup', code: juanPaper.code })).name === 'Juan Dela Cruz', 'a signed-in student finds their own paper');
+
+    // key-in settings: only at the station, a time limit, leaving the page noted
+    if (juanPaper) {
+      const setOpt = (o) => db.query(`UPDATE exams SET options = options || $1::jsonb WHERE id = $2`, [JSON.stringify(o), px.id]);
+      await setOpt({ paperStationOnly: true });
+      ok((await post(student, '/api/keyin', { action: 'lookup', code: juanPaper.code })).code === 'STATION_ONLY', '"key in only at the key-in station": a student can\'t key in from their own account');
+      const dash2 = (await get(student, '/api/student/dashboard')).exams.find((e) => e.id === px.id);
+      ok(dash2.paperStationOnly === true, 'My Exams says to key in at the laptop in the room');
+      await setOpt({ paperStationOnly: false, paperKeyinMinutes: 2, paperFlagLeave: true });
+      // the clock starts at "Yes, this is me"; opening again after the time is up is refused until the teacher gives more time
+      const op = await post(student, '/api/keyin', { action: 'open', code: juanPaper.code, env: {} });
+      const lim = new Date(op.deadline) - new Date(op.serverNow);
+      ok(op.attemptId && lim > 110000 && lim <= 120000, 'key-in time limit: 2 minutes from "Yes, this is me"');
+      await db.query(`UPDATE attempts SET deadline = now() - interval '3 minutes' WHERE id = $1`, [op.attemptId]);
+      ok((await post(student, '/api/keyin', { action: 'open', code: juanPaper.code, env: {} })).code === 'TIME_UP', 'opening the paper again after the key-in time is up is refused');
+      const help = await post(teacher, '/api/teacher/exams/' + px.id + '/attempts/' + op.attemptId, { continueMinutes: 5 });
+      ok(help.ok, 'the teacher gives more time (Help)');
+      // in the browser: the countdown, leaving the page noted, and what was typed sent by itself at zero
+      await student.goto(BASE + '/keyin'); await student.waitForSelector('#code');
+      await student.fill('#code', juanPaper.code); await student.click('#codeForm button'); await student.waitForSelector('.who');
+      ok((await student.textContent('#screen')).includes('2 minutes'), 'the confirm screen says how long they have to key in');
+      await student.click('#yes'); await student.waitForSelector('.kq');
+      ok(/⏱ [45]:\d\d left/.test(await student.textContent('#ktime')), 'the countdown shows the time left (with the teacher\'s extra minutes)');
+      ok((await student.textContent('#screen')).includes('Stay on this page'), 'the student is told that leaving the page is noted');
+      await student.evaluate(() => window.dispatchEvent(new Event('blur')));
+      await student.waitForTimeout(1300);
+      await student.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await student.waitForSelector('#kleft:not([hidden])');
+      ok((await student.textContent('#kleft')).includes('left this page 1 time'), 'leaving the key-in page: the student sees it was noted');
+      let left = 0; for (let i = 0; i < 20 && !left; i++) { left = (await dbOne(`SELECT count(*)::int AS n FROM violations WHERE attempt_id = $1 AND event = 'LEFT_WINDOW'`, [op.attemptId])).n; if (!left) await student.waitForTimeout(150); }
+      ok(left === 1, 'leaving the key-in page is recorded for the teacher');
+      await db.query(`UPDATE attempts SET deadline = now() + interval '2 seconds' WHERE id = $1`, [op.attemptId]);
+      await student.reload(); await student.waitForSelector('#code');
+      await student.fill('#code', juanPaper.code); await student.click('#codeForm button'); await student.waitForSelector('#yes');
+      await student.click('#yes'); await student.waitForSelector('.kq');
+      const one = await student.$('.kq input[type=radio]'); if (one) await one.check();
+      await student.waitForSelector('.receipt', { timeout: 15000 });
+      ok((await student.textContent('#screen')).includes('time for keying in was up'), 'when the key-in time is up, what was typed is sent by itself');
+      const ja = await dbOne(`SELECT a.*, (SELECT string_agg(detail, ' | ') FROM violations v WHERE v.attempt_id = a.id) AS ev FROM attempts a WHERE a.id = $1`, [op.attemptId]);
+      ok(ja.status === 'SUBMITTED' && !ja.late && /sent by itself/.test(ja.ev), 'sent at the time limit: graded, not late, the teacher sees it was sent by itself');
+      const jr = (await get(teacher, '/api/teacher/exams/' + px.id + '/results')).attempts.find((x) => x.id === op.attemptId);
+      ok(jr && jr.left_count === 1, 'Results show "Left the key-in page 1×"');
+      await setOpt({ paperKeyinMinutes: 0 });
+    }
 
     // the author changes the exam: Ana sees the update and takes it
     const pxRow = await dbOne('SELECT * FROM exams WHERE id = $1', [px.id]);

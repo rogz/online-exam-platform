@@ -221,8 +221,9 @@
     if (x.paper && x.state !== 'completed' && x.state !== 'expired') {
       // paper exam: answered on the printed paper, then keyed in here (no timer)
       box.innerHTML = `<p style="margin-top:0"><b>📝 Paper exam.</b> You answer on the printed paper your teacher gives you. When you are done,
-        key in your answers here (or at the key-in laptop in the room): type the <b>code on the first page of your paper</b>. There is no timer.</p>
-        ${x.state === 'upcoming' ? '<p class="muted">Keying in opens ' + esc(App.fmtDate(x.startAt)) + '.</p>' : '<a class="btn primary big" href="/keyin">Key in my answers</a>'}`;
+        key in your answers ${x.paperStationOnly ? '<b>at the key-in laptop in the room</b>' : 'here (or at the key-in laptop in the room)'}: type the <b>code on the first page of your paper</b>.
+        ${x.paperKeyinMinutes ? 'You have <b>' + x.paperKeyinMinutes + ' minute' + (x.paperKeyinMinutes === 1 ? '' : 's') + '</b> to key in, counted from when you confirm your name.' : 'There is no timer.'}</p>
+        ${x.state === 'upcoming' ? '<p class="muted">Keying in opens ' + esc(App.fmtDate(x.startAt)) + '.</p>' : x.paperStationOnly ? '<p class="muted">Your teacher set this exam to be keyed in only in the room.</p>' : '<a class="btn primary big" href="/keyin">Key in my answers</a>'}`;
       return;
     }
     if (x.state === 'open' || x.state === 'inprogress') {

@@ -232,9 +232,23 @@ For departmental exams (several sections of one course, 200+ students): one teac
 - **Key-in** (`/keyin`, `public/keyin.html`, `public/assets/keyin.js`, `src/routes/papers.js`): after writing on paper,
   the student types their code on a laptop (their own while signed in, or a teacher's **key-in station** link that
   needs no sign-in, Results → Papers → *Key-in stations*), sees their name, has a photo taken (option, `paperPhoto`;
-  no camera = flagged *No photo*), keys in the answers (no timer, no integrity checks, like voting), reviews and submits,
+  no camera = flagged *No photo*), keys in the answers, reviews and submits,
   and gets a receipt code to write on the paper. Only once per paper (unless *Allow retake*), only in the exam's
   open/close window, only for the station's section; wrong codes are rate-limited. Paper exams can't be started online.
+  Three key-in settings (exam editor → Printed papers → *Keying in the answers*), each can be turned on or off:
+  - **Note when the student leaves the key-in page** (`paperFlagLeave`, on by default): blur / page hidden on the answer
+    and review screens, back after 1 s or more → `action: 'left'` → a `LEFT_WINDOW` event "Recorded: left the key-in
+    page … for N s" (max 100 per attempt); Results show *↗ Left the key-in page N×*; the student sees "You left this
+    page N times". Never voids (a voided key-in would leave a finished paper without a score). Browsers can't block
+    Alt+Tab; only Safe Exam Browser can.
+  - **Key in only at the key-in station** (`paperStationOnly`): signed-in students get `STATION_ONLY`; My Exams says to
+    key in at the laptop in the room. Closes the "re-solve at home and key in better answers" gap.
+  - **Time limit for keying in** (`paperKeyinMinutes`, 0–180, 0 = none): `attempts.deadline` is set at "Yes, this is
+    me" (reopening doesn't restart it; reopening after deadline + 1 min → `TIME_UP`, the teacher gives more time with
+    Help → extra minutes); a countdown on the answer/review screens; at zero the typed answers are sent by themselves
+    (`timeUp`, event "sent by itself"); a submit more than 2 min after the deadline is still graded but marked *Late*.
+  Decision: these replace "no integrity checks at key-in" — the key-in page shows the question text, so without them
+  a student keying in from their own account later could look up or re-solve answers.
 
 ### Home page (`public/index.html`)
 - Sections: student dashboard picture, how it works, security levels, **NEW: teaching teams and departmental exams**

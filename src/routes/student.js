@@ -69,7 +69,7 @@ router.get('/dashboard', async (req, res) => {
       displayMode: exam.displayMode, allowBack: exam.allowBack, questionSeconds: exam.questionSeconds,
       faceMode: exam.faceMode, allowedDevices: exam.allowedDevices, requiresPassword: !!exam.password,
       blockCopyPaste: exam.options.blockCopyPaste, reconnectSeconds: exam.options.reconnectSeconds, focusWarnings: exam.options.focusWarnings, focusRecordOnly: exam.options.focusRecordOnly, showScore: exam.showScore,
-      attempt, offline: exam.options.offlineMode, paper: exam.options.paperMode, questionTotal: questionCount(x), downloadedAt: pkg ? pkg.downloaded_at : null,
+      attempt, offline: exam.options.offlineMode, paper: exam.options.paperMode, paperStationOnly: exam.options.paperStationOnly, paperKeyinMinutes: exam.options.paperKeyinMinutes, questionTotal: questionCount(x), downloadedAt: pkg ? pkg.downloaded_at : null,
     };
   });
   res.json({ ok: true, classes, exams: out, serverNow: now.getTime() });

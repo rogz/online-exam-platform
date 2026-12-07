@@ -744,7 +744,7 @@
           <select id="pTopic" aria-label="Topic"><option value="">All topics</option>${topics.map((t) => `<option>${esc(t)}</option>`).join('')}</select>
           <select id="pFolder" aria-label="Folder">${folderOptions(folders, null, '<option value="all">All folders</option><option value="none">Not in a folder</option>')}</select></div>
         <div class="picker"><table class="list"><thead><tr><th><input type="checkbox" id="pAll" aria-label="Select all listed"></th><th>ID</th><th>Type</th><th>Question</th><th>Pts</th><th>Topic</th></tr></thead><tbody id="pRows"></tbody></table></div>
-        <div class="sumbar"><b id="pSum"></b></div></div></div></div>`;
+        <div class="sumbar"><b id="pSum"></b><div id="pTopics" class="small" hidden></div></div></div></div></div>`;
 
     const visible = () => {
       const s = $('#pSearch').value.trim().toLowerCase(), t = $('#pType').value, tp = $('#pTopic').value, pf = $('#pFolder').value;
@@ -894,6 +894,13 @@
             (tps.length && tys.length ? topicTxt + ', then ' + typeTxt + ' from the rest' : tps.length ? topicTxt : typeTxt)
           : pick > 0 && pick < picked.length ? ' — each student gets ' + pick + ' at random' : '') +
         (per.length > 1 && (tps.length || tys.length || (pick > 0 && pick < picked.length)) ? ' (questions have different points, so totals may differ between students; see Points)' : '');
+      // the topics in the selection, with how many questions of each
+      const byTopic = new Map();
+      picked.forEach((q) => { const k = q.topic ? topicKey(q.topic) : ''; byTopic.set(k, (byTopic.get(k) || 0) + 1); });
+      const tl = [...byTopic].sort((a, b) => (a[0] === '') - (b[0] === '') || a[0].localeCompare(b[0], undefined, { numeric: true }));
+      $('#pTopics').hidden = !picked.length;
+      $('#pTopics').innerHTML = picked.length ? (tl.length === 1 ? 'Topic: ' : tl.length + ' topics: ') +
+        tl.map(([t, n]) => '<span class="tchip">' + (t ? esc(t) : '<i>no topic</i>') + ' <b>' + n + '</b></span>').join(' ') : '';
     }
     function syncMode() {
       const one = $('#eMode').value === 'ONE', perQ = one && +$('#eQsec').value > 0;

@@ -424,6 +424,9 @@ table.gs tfoot td, table.gs tfoot th { background: var(--panel-alt); font-weight
 [data-theme="dark"] .tile svg { color: #c4ccd6; }
 [data-theme="dark"] .kv tr:nth-child(odd) td { background: var(--panel-alt); }
 [data-theme="dark"] .sumbar { background: var(--panel); }
+#pTopics { flex-basis: 100%; margin-top: 2px; line-height: 1.9; color: var(--muted); }
+#pTopics .tchip { display: inline-block; border: 1px solid var(--line, #d6dce3); border-radius: 999px; padding: 0 9px; margin-right: 4px; color: var(--text, inherit); white-space: nowrap; }
+#pTopics .tchip b { margin-left: 2px; }
 [data-theme="dark"] .folder:hover { background: var(--panel-alt); }
 [data-theme="dark"] .movebar { border-color: #2c4a70; }
 [data-theme="dark"] .auth, [data-theme="dark"] .tabs button.on { background: var(--panel); }

@@ -213,6 +213,9 @@ fs.mkdirSync(SHOTS, { recursive: true });
   await teacher.selectOption('#pFolder', 'all');
   await teacher.check('#pAll');
   await teacher.waitForFunction(() => document.querySelector('#pSum').textContent.startsWith('6 selected'));
+  { const tp = await teacher.evaluate(() => { const e = document.querySelector('#pTopics'); return { hidden: e.hidden, chips: e.querySelectorAll('.tchip').length, text: e.textContent }; });
+    ok(!tp.hidden && tp.chips >= 1 && /topic/i.test(tp.text), 'exam editor lists the topics of the selected questions with counts: ' + tp.text); }
+  await teacher.locator('.sumbar').first().screenshot({ path: path.join(SHOTS, '05b-topics.png') });
   await shot(teacher, '05-exam-editor');
   await teacher.click('#pubBtn');
   ok(await toastSays(teacher, 'Published'), 'exam published');

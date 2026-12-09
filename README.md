@@ -1,12 +1,34 @@
 # Exam Wizard
 
-A website where **teachers** build and publish exams and **students** take them from one dashboard.
+A website where **teachers** build and publish exams and **students** take them from one dashboard. Live at
+[quiz.abnjworks.com](https://quiz.abnjworks.com). It runs on its own server with a PostgreSQL database (Neon), so it
+needs no Google Sheets. It replaces the earlier Google Sheets version ([rogz/WebApp-for-Online-Exam](https://github.com/rogz/WebApp-for-Online-Exam)).
 
 - **Students** sign up for free, join classes with a class code, and see every exam from all their classes in one side panel: *In progress, Open now, Upcoming, Completed, Expired*.
 - **Teachers** sign up, then publish exams using an **access code** (free days of access) or **credits** (1 credit = publish 1 exam).
 - **You (the admin)** create access codes, approve credit purchases, and manage teachers, students and site settings.
 
-The exam screen brings over everything from the Google Sheets version: tab-switch, Alt+Tab and second-monitor detection, camera face and phone checks (1 warning by default, then void; the teacher sets the number), time limits and windows, a countdown before opening, warnings, reconnecting after a lost connection, one-at-a-time mode with no going back, random question sets (also per topic), pictures, and allowed devices. It adds **exam passwords**.
+**Online exams:**
+- security levels in one click (Practice, Standard, Strict);
+- tab-switch, Alt+Tab, full-screen and second-monitor detection;
+- camera face, phone and hands checks with snapshots;
+- **Safe Exam Browser** for strict exams;
+- exam passwords, time limits and windows;
+- random sets per topic and type;
+- math that looks like a textbook;
+- a weak-internet mode and a full **offline mode** (download ahead, hand in with a receipt code or QR).
+
+**What's new:**
+- **Teaching teams:** share an exam with the other teachers of a subject; each one accepts it into their own class and keeps their own results.
+- **Printed-paper exams:** one paper per student with a code, on 8.5 × 13 in long bond paper, either all different or **Set A, B, C** with an answer key per set. "Download all papers" gives one PDF per student, plus a class list.
+- **Key-in:** students key in the answers from their paper (on their own account, or at a **key-in station** in the room). Optional extras: a time limit, a note when they leave the page, typed essays, and a photo.
+- **Points per blank** in fill-in-the-blank questions (e.g. 2 + 2 + 6).
+- **Grade sheet** for every class, in the teacher's own format:
+  - categories, weights, CO/ILO codes;
+  - exam scores filled in by themselves;
+  - equivalent grade and PASSED / INC / FAILED;
+  - course outcome attainment;
+  - Excel download with the formulas in.
 
 ---
 

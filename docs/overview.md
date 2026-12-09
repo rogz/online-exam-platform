@@ -81,6 +81,10 @@ students. Time zone Asia/Manila. Students often use phones for everything except
   from the device's choice (localStorage `ewTheme`: auto / light / dark; auto follows `prefers-color-scheme`) and puts an
   Auto/Light/Dark button in each top bar (`[data-theme-slot]`). Dark colours: `:root[data-theme="dark"]` in
   `public/exam/styles.css` and `public/assets/theme.css` (`--accent` is the text colour that used to be `--bar`).
+- **Teacher and admin look**: `public/assets/console.css`, loaded only by `teacher.html` and `admin.html`
+  (`<body class="console">`), adds rounded cards with soft shadows, a side menu with line icons, pill tags, flat
+  rounded buttons, focus rings, bigger stat numbers, and stacked class cards on phones (light and dark). Same layout;
+  every rule is scoped to `body.console`, so student pages and the exam screen keep `theme.css` as is.
 - **Fill-in-the-blank checks**: close spellings ("Feranti"), numbers just outside the range and a different unit
   ("kV" for "V") are flagged as **to check** in Results (the number decides correct/wrong; spellings stay wrong) with a
   one-click **Give full points**. Notes are for the teacher only.

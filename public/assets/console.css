@@ -1,0 +1,154 @@
+/* Teacher and admin pages: a softer, roomier look on top of theme.css (same layout).
+   Loaded only by teacher.html and admin.html (<body class="console">); student pages and the exam screen don't use it. */
+body.console {
+  --radius: 12px;
+  --radius-sm: 8px;
+  --shadow: 0 1px 2px rgba(16, 24, 40, .05), 0 1px 3px rgba(16, 24, 40, .07);
+  --shadow-lg: 0 12px 40px rgba(16, 24, 40, .18);
+  --page: #eef2f6;
+  --panel-alt: #f7f9fb;
+  --line: #dde3ea;
+  --line-soft: #edf0f4;
+  --ring: rgba(47, 123, 209, .22);
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 14px;
+}
+:root[data-theme="dark"] body.console {
+  --shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 0 0 1px rgba(255, 255, 255, .02);
+  --shadow-lg: 0 16px 48px rgba(0, 0, 0, .55);
+  --page: #0f141a;
+  --panel-alt: #1d2430;
+  --line: #2c3542;
+  --line-soft: #242c37;
+  --ring: rgba(99, 160, 235, .3);
+}
+
+/* Top bar: a soft gradient, rounder buttons */
+body.console .topbar { height: 56px; background: linear-gradient(90deg, var(--bar-dark), var(--bar) 60%); box-shadow: 0 1px 0 rgba(255, 255, 255, .06), 0 2px 10px rgba(10, 30, 60, .18); }
+body.console .topbar nav a, body.console .topbar .menu-btn { border-radius: 999px; text-transform: none; letter-spacing: 0; font-size: 13.5px; padding: 7px 14px; }
+body.console .topbar nav a.on { background: rgba(255, 255, 255, .16); }
+body.console .topbar nav a:hover, body.console .topbar .menu-btn:hover { background: rgba(255, 255, 255, .12); }
+body.console .me-btn:hover { background: rgba(255, 255, 255, .12); }
+
+/* Wider on big screens */
+body.console .wrap { max-width: 1360px; padding-top: 24px; }
+body.console .cols { grid-template-columns: 236px minmax(0, 1fr); gap: 24px; }
+@media (max-width: 860px) { body.console .cols { grid-template-columns: minmax(0, 1fr); gap: 16px; } }
+
+/* Side menu: a card with icons; the page you're on is a soft pill */
+body.console .sidenav { border: 1px solid var(--line-soft); border-radius: var(--radius); box-shadow: var(--shadow); padding: 0 0 8px; position: sticky; top: 80px; }
+@media (max-width: 860px) { body.console .sidenav { position: static; } }
+body.console .sidenav .me { padding: 18px 16px 14px; margin-bottom: 6px; border-bottom: 1px solid var(--line-soft); background: linear-gradient(180deg, var(--select), transparent); }
+body.console .sidenav .me b { display: block; font-size: 15px; }
+body.console .sidenav .me .avatar { margin-bottom: 10px; }
+body.console .sidenav .me .avatar .avatar-img { box-shadow: 0 0 0 3px var(--panel), 0 2px 6px rgba(16, 24, 40, .15); }
+body.console .sidenav .me .small { margin-top: 2px; }
+body.console .sidenav a { justify-content: flex-start; align-items: center; gap: 10px; margin: 2px 8px; padding: 8px 10px; border: 0; border-radius: var(--radius-sm); font-weight: 500; color: var(--text); }
+body.console .sidenav a:hover { background: var(--panel-alt); }
+body.console .sidenav a.on { background: var(--select); color: var(--accent); font-weight: 600; box-shadow: none; }
+body.console .sidenav a .badge, body.console .sidenav a .navbadge { margin-left: auto !important; }
+body.console .sidenav a::before { content: ''; width: 18px; height: 18px; flex: none; background: currentColor; opacity: .75;
+  -webkit-mask: var(--ico) center / contain no-repeat; mask: var(--ico) center / contain no-repeat; }
+body.console .sidenav a.on::before { opacity: 1; }
+body.console .sidenav a:not([data-view]):not([href="/teacher"]):not(#manualLink):not(#adminLink)::before { display: none; }
+
+/* icons (simple line drawings) */
+body.console .sidenav a[data-view=classes] { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 10 12 5 2 10l10 5 10-5z'/%3E%3Cpath d='M6 12v5c3 3 9 3 12 0v-5'/%3E%3C/svg%3E"); }
+body.console .sidenav a[data-view=questions] { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2 2 7l10 5 10-5-10-5z'/%3E%3Cpath d='m2 17 10 5 10-5'/%3E%3Cpath d='m2 12 10 5 10-5'/%3E%3C/svg%3E"); }
+body.console .sidenav a[data-view=exams] { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='8' y='2' width='8' height='4' rx='1'/%3E%3Cpath d='M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2'/%3E%3Cpath d='m9 14 2 2 4-4'/%3E%3C/svg%3E"); }
+body.console .sidenav a[data-view=team], body.console .sidenav a[data-view=students] { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'/%3E%3Ccircle cx='9' cy='7' r='4'/%3E%3Cpath d='M22 21v-2a4 4 0 0 0-3-3.87'/%3E%3Cpath d='M16 3.13a4 4 0 0 1 0 7.75'/%3E%3C/svg%3E"); }
+body.console .sidenav a[data-view=account] { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='4'/%3E%3Cpath d='M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1'/%3E%3C/svg%3E"); }
+body.console .sidenav a#manualLink { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z'/%3E%3Cpath d='M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5'/%3E%3C/svg%3E"); }
+body.console .sidenav a#adminLink, body.console .sidenav a[data-view=admins] { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/%3E%3C/svg%3E"); }
+body.console .sidenav a[data-view=overview] { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='7' height='9' rx='1'/%3E%3Crect x='14' y='3' width='7' height='5' rx='1'/%3E%3Crect x='14' y='12' width='7' height='9' rx='1'/%3E%3Crect x='3' y='16' width='7' height='5' rx='1'/%3E%3C/svg%3E"); }
+body.console .sidenav a[data-view=signups] { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'/%3E%3Ccircle cx='9' cy='7' r='4'/%3E%3Cpath d='M19 8v6'/%3E%3Cpath d='M22 11h-6'/%3E%3C/svg%3E"); }
+body.console .sidenav a[data-view=requests] { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='5' width='20' height='14' rx='2'/%3E%3Cpath d='M2 10h20'/%3E%3C/svg%3E"); }
+body.console .sidenav a[data-view=codes] { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='7.5' cy='15.5' r='4.5'/%3E%3Cpath d='m21 2-9.6 9.6'/%3E%3Cpath d='m15.5 7.5 3 3L22 7l-3-3'/%3E%3C/svg%3E"); }
+body.console .sidenav a[data-view=teachers], body.console .sidenav a[href="/teacher"] { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 3h20'/%3E%3Cpath d='M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3'/%3E%3Cpath d='m7 21 5-5 5 5'/%3E%3C/svg%3E"); }
+body.console .sidenav a[data-view=settings] { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 21v-7'/%3E%3Cpath d='M4 10V3'/%3E%3Cpath d='M12 21v-9'/%3E%3Cpath d='M12 8V3'/%3E%3Cpath d='M20 21v-5'/%3E%3Cpath d='M20 12V3'/%3E%3Cpath d='M2 14h4'/%3E%3Cpath d='M10 8h4'/%3E%3Cpath d='M18 16h4'/%3E%3C/svg%3E"); }
+body.console .sidenav a[href="/teacher"] { margin-top: 8px; border-top: 1px solid var(--line-soft); border-radius: 0 0 var(--radius-sm) var(--radius-sm); padding-top: 12px; }
+
+/* Headings */
+body.console main h1 { font-size: 24px; font-weight: 700; letter-spacing: -.01em; }
+body.console main h2 { font-weight: 650; }
+
+/* Panels: rounded white cards with a soft shadow; the header is part of the card */
+body.console .panel { border: 1px solid var(--line-soft); border-radius: var(--radius); box-shadow: var(--shadow); }
+body.console .panel > .hd { background: transparent; border-bottom: 1px solid var(--line-soft); padding: 14px 18px; border-radius: var(--radius) var(--radius) 0 0; }
+body.console .panel > .hd h2, body.console .panel > .hd h3 { font-size: 16px; font-weight: 650; }
+body.console .panel > .bd { padding: 16px 18px; }
+body.console .stack { gap: 20px; }
+
+/* Stat cards */
+body.console .statgrid { gap: 14px; }
+body.console .stat { border: 1px solid var(--line-soft); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px 16px; position: relative; overflow: hidden; }
+body.console .stat::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: linear-gradient(var(--primary), #6fb1ff); }
+body.console .stat b { font-size: 28px; font-weight: 700; line-height: 1.15; letter-spacing: -.02em; }
+body.console .stat span { text-transform: none; letter-spacing: 0; font-size: 13px; }
+
+/* Buttons: flat and rounded */
+body.console .btn { border-radius: var(--radius-sm); background: var(--panel); border-color: var(--line); box-shadow: 0 1px 1px rgba(16, 24, 40, .04); font-weight: 600; transition: background .12s, border-color .12s, box-shadow .12s; }
+body.console .btn:hover { background: var(--panel-alt); border-color: #c7d0da; }
+body.console .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; box-shadow: 0 1px 2px rgba(36, 101, 173, .3); }
+body.console .btn.primary:hover { background: var(--primary-dark); border-color: var(--primary-dark); }
+body.console .btn.small { border-radius: 6px; padding: 4px 10px; }
+body.console .btn.ghost { background: transparent; box-shadow: none; }
+body.console .btn:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--ring); }
+:root[data-theme="dark"] body.console .btn { background: #222a35; border-color: #36414f; }
+:root[data-theme="dark"] body.console .btn:hover { background: #2a3442; border-color: #44515f; }
+:root[data-theme="dark"] body.console .btn.primary { background: var(--primary); border-color: var(--primary); }
+:root[data-theme="dark"] body.console .btn.primary:hover { background: var(--primary-dark); }
+:root[data-theme="dark"] body.console .btn.ghost { background: transparent; }
+
+/* Form fields */
+body.console input[type=text], body.console input[type=email], body.console input[type=password], body.console input[type=number],
+body.console input[type=datetime-local], body.console input[type=search], body.console select, body.console textarea {
+  border-radius: var(--radius-sm); border-color: #cdd5de; padding: 8px 10px; transition: border-color .12s, box-shadow .12s;
+}
+body.console input:focus, body.console select:focus, body.console textarea:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--ring); }
+:root[data-theme="dark"] body.console input[type=text], :root[data-theme="dark"] body.console input[type=email], :root[data-theme="dark"] body.console input[type=password],
+:root[data-theme="dark"] body.console input[type=number], :root[data-theme="dark"] body.console input[type=datetime-local], :root[data-theme="dark"] body.console input[type=search],
+:root[data-theme="dark"] body.console select, :root[data-theme="dark"] body.console textarea { border-color: #36414f; }
+body.console fieldset { border-color: var(--line-soft); border-radius: var(--radius-sm); padding: 12px 14px; }
+body.console label { color: inherit; }
+
+/* Tables */
+body.console table.list th { background: var(--panel-alt); font-size: 11.5px; font-weight: 650; letter-spacing: .04em; border-bottom-color: var(--line-soft); padding: 10px 12px; }
+body.console table.list td { padding: 10px 12px; border-bottom-color: var(--line-soft); }
+body.console table.list tr:last-child td { border-bottom: 0; }
+body.console table.list tr:hover td { background: #f8fafc; }
+:root[data-theme="dark"] body.console table.list tr:hover td { background: #1e2531; }
+body.console .panel > .bd > .tablewrap:first-child, body.console .panel > .tablewrap { border-radius: 0 0 var(--radius) var(--radius); }
+
+/* Status tags: small pills */
+body.console .tag { border-radius: 999px; padding: 0 9px; font-weight: 650; font-size: 11px; letter-spacing: .03em; }
+body.console .badge { border-radius: 999px; }
+
+/* Messages */
+body.console .note { border-radius: 10px; padding: 11px 14px; }
+body.console .empty { padding: 36px 16px; }
+
+/* Dialogs */
+body.console .overlay { backdrop-filter: blur(2px); }
+body.console .dialog { border-radius: 14px; box-shadow: var(--shadow-lg); overflow: hidden; }
+body.console .dialog .hd { background: transparent; padding: 14px 18px; border-bottom-color: var(--line-soft); border-radius: 14px 14px 0 0; }
+body.console .dialog .hd h2 { font-size: 17px; font-weight: 650; }
+body.console .dialog .bd { padding: 18px; }
+body.console .dialog .ft { padding: 12px 18px; border-top-color: var(--line-soft); background: var(--panel-alt); }
+
+/* Codes, class cards, question bank folders */
+body.console .code-box { border-radius: 10px; }
+body.console .classcard { padding: 16px 18px; transition: background .12s; }
+body.console .classcard:hover { background: var(--panel-alt); }
+body.console .folders { background: var(--panel-alt); border-right-color: var(--line-soft); border-radius: var(--radius) 0 0 var(--radius); }
+body.console .folder { border-radius: 6px; margin: 1px 6px; width: calc(100% - 12px); }
+body.console .folder.on { box-shadow: none; }
+body.console .movebar, body.console .helpbox, body.console .offlinebox, body.console .netopt, body.console .partrow, body.console .qpreview, body.console .blank-lines { border-radius: 10px; }
+body.console .bankhelp { border-bottom-color: var(--line-soft); }
+@media (max-width: 760px) { body.console .folders { border-radius: var(--radius) var(--radius) 0 0; } }
+
+/* Grade sheet keeps its grid lines; just a rounder frame */
+body.console .gs-wrap { border-color: var(--line); border-radius: 10px; }
+
+/* Phones: class card buttons go under the class name instead of squeezing it */
+@media (max-width: 640px) { body.console .classcard { grid-template-columns: minmax(0, 1fr); } }

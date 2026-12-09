@@ -16,8 +16,18 @@ router.get('/overview', async (req, res) => {
       (SELECT count(*) FROM exams WHERE published)::int AS exams,
       (SELECT count(*) FROM attempts)::int AS attempts,
       (SELECT count(*) FROM credit_requests WHERE status = 'pending')::int AS pending_requests,
-      (SELECT count(*) FROM users WHERE pending_approval)::int AS pending_signups`);
-  res.json({ ok: true, counts: c });
+      (SELECT count(*) FROM users WHERE pending_approval)::int AS pending_signups,
+      (SELECT count(*) FROM classes WHERE NOT archived)::int AS classes,
+      (SELECT count(*) FROM questions)::int AS questions,
+      (SELECT count(*) FROM users WHERE role = 'teacher' AND created_at > now() - interval '30 days' AND NOT pending_approval)::int AS new_teachers,
+      (SELECT count(*) FROM users WHERE role = 'student' AND created_at > now() - interval '30 days')::int AS new_students,
+      (SELECT count(*) FROM attempts WHERE status = 'SUBMITTED' AND submitted_at > now() - interval '7 days')::int AS week,
+      (SELECT count(*) FROM exams WHERE published AND NOT archived AND (start_at IS NULL OR start_at <= now()) AND (end_at IS NULL OR end_at > now()))::int AS open_now`);
+  const out = { ok: true, counts: c };
+  if (req.query.full) { // the Overview page: hand-in times of the last 15 days, grouped by day in the browser
+    out.handedIn = (await db.many(`SELECT submitted_at FROM attempts WHERE status = 'SUBMITTED' AND submitted_at > now() - interval '15 days' ORDER BY submitted_at DESC LIMIT 20000`)).map((r) => r.submitted_at);
+  }
+  res.json(out);
 });
 
 router.get('/users', async (req, res) => {

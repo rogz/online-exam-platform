@@ -147,6 +147,36 @@ router.post('/paypal/capture', async (req, res) => {
   res.json({ ok: true, credits, already: added === null, user: auth.publicUser(await auth.userById(req.user.id)) });
 });
 
+// ───────── Overview (the teacher's home page) ─────────
+
+router.get('/overview', async (req, res) => {
+  const id = req.user.id;
+  const counts = await db.one(`SELECT
+      (SELECT count(*) FROM classes WHERE teacher_id = $1 AND NOT archived)::int AS classes,
+      (SELECT count(DISTINCT e.student_id) FROM enrollments e JOIN classes c ON c.id = e.class_id WHERE c.teacher_id = $1 AND NOT c.archived)::int AS students,
+      (SELECT count(*) FROM questions WHERE teacher_id = $1)::int AS questions,
+      (SELECT count(DISTINCT topic) FROM questions WHERE teacher_id = $1 AND topic <> '')::int AS topics,
+      (SELECT avg(a.percent) FROM attempts a JOIN exams x ON x.id = a.exam_id
+        WHERE x.teacher_id = $1 AND a.status = 'SUBMITTED' AND a.voided_at IS NULL AND a.submitted_at > now() - interval '30 days')::float AS avg30,
+      (SELECT count(*) FROM attempts a JOIN exams x ON x.id = a.exam_id
+        WHERE x.teacher_id = $1 AND a.status = 'SUBMITTED' AND a.submitted_at > now() - interval '7 days')::int AS week`, [id]);
+  const exams = await db.many(
+    `SELECT x.id, x.title, x.published, x.archived, x.start_at, x.end_at, c.name AS class_name,
+            (SELECT count(*) FROM attempts a WHERE a.exam_id = x.id AND a.status = 'SUBMITTED')::int AS submitted_count,
+            (SELECT count(*) FROM attempts a WHERE a.exam_id = x.id AND a.status = 'SUBMITTED' AND a.voided_at IS NULL
+               AND (coalesce(a.pending_essays, 0) > 0 OR EXISTS (SELECT 1 FROM responses r WHERE r.attempt_id = a.id AND r.note <> '' AND NOT r.note_checked)))::int AS to_review
+       FROM exams x JOIN classes c ON c.id = x.class_id WHERE x.teacher_id = $1 ORDER BY x.created_at DESC`, [id]);
+  // hand-in times of the last 15 days; the page groups them by the teacher's own calendar day
+  const handedIn = (await db.many(
+    `SELECT a.submitted_at FROM attempts a JOIN exams x ON x.id = a.exam_id
+      WHERE x.teacher_id = $1 AND a.status = 'SUBMITTED' AND a.submitted_at > now() - interval '15 days' ORDER BY a.submitted_at DESC LIMIT 5000`, [id])).map((r) => r.submitted_at);
+  const latest = await db.many(
+    `SELECT a.id, a.exam_id, a.percent, a.pending_essays, a.submitted_at, a.late, a.voided_at, u.name AS student_name, x.title AS exam_title
+       FROM attempts a JOIN exams x ON x.id = a.exam_id JOIN users u ON u.id = a.student_id
+      WHERE x.teacher_id = $1 AND a.status = 'SUBMITTED' ORDER BY a.submitted_at DESC LIMIT 6`, [id]);
+  res.json({ ok: true, counts, exams, handedIn, latest, pendingShares: await team.pendingCount(id) });
+});
+
 // ───────── Classes ─────────
 
 async function newJoinCode() {

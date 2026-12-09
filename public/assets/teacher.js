@@ -27,11 +27,12 @@
 
   // ───────── router ─────────
   async function route() {
-    const [name, id, extra] = (location.hash.replace(/^#/, '') || 'classes').split('/');
+    const [name, id, extra] = (location.hash.replace(/^#/, '') || 'home').split('/');
     $$('.sidenav a[data-view]').forEach((a) => a.classList.toggle('on', a.dataset.view === name || (name === 'exam' || name === 'results') && a.dataset.view === 'exams' || name === 'grades' && a.dataset.view === 'classes'));
     view.innerHTML = '<div class="empty">Loading…</div>';
     try {
-      if (name === 'classes') await viewClasses();
+      if (name === 'home') await viewHome();
+      else if (name === 'classes') await viewClasses();
       else if (name === 'questions') {
         await viewQuestions();
         if (id === 'edit' && extra) {
@@ -46,7 +47,7 @@
       else if (name === 'results') await viewResults(id);
       else if (name === 'grades') await window.GradeSheet.show(view, id);
       else if (name === 'account') await viewAccount();
-      else location.hash = '#classes';
+      else location.hash = '#home';
     } catch (e) {
       view.innerHTML = '<div class="note bad">' + esc(e.message) + '</div>';
     }
@@ -63,6 +64,61 @@
   const viewSharedExam = (x, classes) => TeamUI.viewSharedExam(view, x, classes, (u) => { if (u) { me.user = u; renderMe(); } route(); });
   const shareDialog = (x) => TeamUI.shareDialog(x).catch((e) => toast(e.message, true));
   const getQuestions = async (force) => (cache.questions && !force ? cache.questions : (cache.questions = (await api('/teacher/questions')).questions));
+
+  // ───────── Overview (home) ─────────
+  async function viewHome() {
+    const r = await api('/teacher/overview');
+    TeamUI.badge(r.pendingShares || 0);
+    const c = r.counts, now = Date.now();
+    const live = r.exams.filter((x) => !x.archived);
+    const key = (x) => !x.published ? 'draft' : x.start_at && new Date(x.start_at) > now ? 'scheduled' : x.end_at && new Date(x.end_at) < now ? 'closed' : 'open';
+    const open = live.filter((x) => key(x) === 'open'), soon = live.filter((x) => key(x) === 'scheduled');
+    const published = live.filter((x) => x.published).length, drafts = live.filter((x) => !x.published).length;
+    const review = r.exams.filter((x) => x.to_review > 0), toReview = review.reduce((s, x) => s + x.to_review, 0);
+    const pl = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+    const news = [];
+    if (open.length) news.push(`<b>${pl(open.length, 'exam')}</b> open now`);
+    if (toReview) news.push(`<b>${toReview}</b> to review`);
+    if (r.pendingShares) news.push(`<b>${pl(r.pendingShares, 'shared exam')}</b> waiting in Team`);
+    const line = news.length ? news.join(' · ') : c.classes ? 'You’re all caught up.' : 'Welcome! Start by making a class.';
+    const avg = c.avg30 == null ? '—' : Math.round(c.avg30) + '%';
+    const stepList = [
+      { done: c.classes > 0, title: 'Make a class', text: 'Students join it with its class code or join link.', href: '#classes' },
+      { done: c.questions > 0, title: 'Add questions', text: 'One at a time, or many at once with <b>Import CSV</b>.', href: '#questions' },
+      { done: r.exams.length > 0, title: 'Make an exam', text: 'Pick questions, time limit and integrity checks.', href: '#exam/new' },
+      { done: r.exams.some((x) => x.published), title: 'Publish it', text: 'Students in the class see it when it opens.', href: '#exams' },
+      { done: c.students > 0, title: 'Students join', text: 'Share the class code or join link (e.g. in Google Classroom).', href: '#classes' },
+    ];
+    const allDone = stepList.every((s) => s.done);
+    const examRow = (x, when) => `<li><a href="#results/${x.id}"><b>${esc(x.title)}</b></a><div class="small muted">${esc(x.class_name)} · ${when}</div></li>`;
+    const upcoming = `<div class="panel"><div class="hd"><h3>Open now and coming up</h3><a class="small" href="#exams">All exams</a></div><div class="bd">
+      ${open.length || soon.length ? `<ul class="dash-list">${open.map((x) => examRow(x, '<span class="tag ok">Open</span> ' + (x.end_at ? 'closes ' + esc(App.fmtDate(x.end_at)) : 'no closing time') + ' · ' + x.submitted_count + ' handed in')).join('')}
+        ${soon.slice(0, 5).map((x) => examRow(x, '<span class="tag">Scheduled</span> opens ' + esc(App.fmtDate(x.start_at)))).join('')}</ul>`
+        : '<p class="muted small" style="margin:0">No exams open or scheduled. <a href="#exam/new">Make an exam</a>.</p>'}</div></div>`;
+    view.innerHTML = `<div class="dash">
+      ${Dash.hero(me.user.name, line, [{ label: '+ New exam', href: '#exam/new', primary: true }, { label: 'Add questions', href: '#questions' }, { label: '+ New class', id: 'newClass' }])}
+      ${Dash.stats([
+        { icon: 'classes', value: c.classes, label: c.classes === 1 ? 'Class' : 'Classes', sub: `<b>${c.students}</b> student${c.students === 1 ? '' : 's'} joined`, href: '#classes' },
+        { icon: 'questions', value: c.questions, label: c.questions === 1 ? 'Question' : 'Questions', sub: `<b>${c.topics}</b> topic${c.topics === 1 ? '' : 's'}`, href: '#questions' },
+        { icon: 'exams', value: published, label: 'Published exams', sub: `<b>${drafts}</b> draft${drafts === 1 ? '' : 's'} · <b>${open.length}</b> open now`, href: '#exams' },
+        { icon: 'students', value: c.students, label: c.students === 1 ? 'Student' : 'Students', sub: `<b>${c.week}</b> exam${c.week === 1 ? '' : 's'} handed in this week`, href: '#classes' },
+        { icon: 'chart', value: avg, label: 'Average score', sub: 'Last 30 days' },
+        { icon: 'flag', value: toReview, label: 'To review', sub: toReview ? 'Essays or answers to check' : 'Nothing waiting', href: review.length ? '#results/' + review[0].id : '', tone: toReview ? 'warn' : '' },
+      ])}
+      <div class="dash-cols"><div class="stack">
+        <div class="panel"><div class="hd"><h3>Exams handed in</h3><span class="small muted">Last 14 days</span></div><div class="bd">
+          ${Dash.dayChart(r.handedIn, 'No exams handed in during the last 14 days.<br>When students take exams, each day shows here.')}</div></div>
+        <div class="panel"><div class="hd"><h3>Latest results</h3><a class="small" href="#exams">All results</a></div>
+          ${r.latest.length ? `<div class="tablewrap"><table class="list"><tbody>${r.latest.map((a) => `<tr><td><b>${esc(a.student_name)}</b><div class="small muted">${esc(a.exam_title)}</div></td>
+            <td class="nowrap">${a.voided_at ? '<span class="tag bad">Void</span>' : a.percent == null ? '—' : `<span class="tag ${a.percent >= 75 ? 'ok' : a.percent >= 50 ? '' : 'warn'}">${Math.round(a.percent)}%</span>`}${a.pending_essays ? ' <span class="small muted">' + a.pending_essays + ' essay' + (a.pending_essays === 1 ? '' : 's') + ' to grade</span>' : ''}</td>
+            <td class="small muted nowrap">${esc(Dash.ago(a.submitted_at))}</td><td class="actions"><a class="btn small" href="#results/${a.exam_id}">Open</a></td></tr>`).join('')}</tbody></table></div>`
+            : '<div class="bd"><p class="muted small" style="margin:0">No exams handed in yet. Students’ latest results will show here.</p></div>'}</div>
+      </div><div class="stack">
+        ${allDone ? '' : Dash.steps(stepList)}
+        ${upcoming}
+      </div></div></div>`;
+    $('#newClass').onclick = () => classDialog();
+  }
 
   // ───────── Classes ─────────
   async function viewClasses() {
@@ -111,7 +167,8 @@
           if (c) Object.assign(body, { newCode: $('#cNewCode', ov).checked, archived: $('#cArchived', ov).checked });
           const r = await api(c ? '/teacher/classes/' + c.id : '/teacher/classes', body);
           toast(c ? 'Saved' : 'Class created. Code: ' + r.class.join_code);
-          cache.classes = null; route();
+          cache.classes = null;
+          if (!c && /^#?(home)?$/.test(location.hash)) location.hash = '#classes'; else route(); // a new class made from the Overview: show it
         } },
       ],
     });

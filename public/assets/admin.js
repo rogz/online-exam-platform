@@ -62,17 +62,35 @@
   }
 
   async function overview() {
-    const c = await badge();
-    view.innerHTML = `<h1>Overview</h1><div class="statgrid">
-      <div class="stat"><b>${c.teachers}</b><span>Teachers</span></div><div class="stat"><b>${c.students}</b><span>Students</span></div>
-      <div class="stat"><b>${c.exams}</b><span>Published exams</span></div><div class="stat"><b>${c.attempts}</b><span>Exam attempts</span></div>
-      <div class="stat"><b>${c.pending_requests}</b><span>Requests waiting</span></div></div>
-      <div class="panel" style="margin-top:16px"><div class="hd"><h3>How teacher access works</h3></div><div class="bd">
-        <ul style="margin:0;padding-left:18px">
+    const r = await api('/admin/overview?full=1');
+    const c = r.counts;
+    $('#reqBadge').hidden = !c.pending_requests; $('#reqBadge').textContent = c.pending_requests;
+    $('#signBadge').hidden = !c.pending_signups; $('#signBadge').textContent = c.pending_signups;
+    const news = [];
+    if (c.pending_signups) news.push(`<b>${c.pending_signups}</b> teacher sign-up${c.pending_signups === 1 ? '' : 's'} waiting`);
+    if (c.pending_requests) news.push(`<b>${c.pending_requests}</b> credit request${c.pending_requests === 1 ? '' : 's'} waiting`);
+    if (c.open_now) news.push(`<b>${c.open_now}</b> exam${c.open_now === 1 ? '' : 's'} open now`);
+    view.innerHTML = `<div class="dash">
+      ${Dash.hero(me.user.name, news.length ? news.join(' · ') : 'You’re all caught up.', [
+        c.pending_signups ? { label: 'Review sign-ups', href: '#signups', primary: true } : c.pending_requests ? { label: 'Review requests', href: '#requests', primary: true } : { label: '+ Access code', href: '#codes', primary: true },
+        { label: 'Teachers', href: '#teachers' }, { label: 'Site settings', href: '#settings' }])}
+      ${Dash.stats([
+        { icon: 'teacher', value: c.teachers, label: 'Teachers', sub: `<b>${c.new_teachers}</b> new in the last 30 days`, href: '#teachers' },
+        { icon: 'students', value: c.students, label: 'Students', sub: `<b>${c.new_students}</b> new in the last 30 days`, href: '#students' },
+        { icon: 'classes', value: c.classes, label: 'Classes', sub: `<b>${c.questions}</b> questions in all banks` },
+        { icon: 'exams', value: c.exams, label: 'Published exams', sub: `<b>${c.open_now}</b> open now` },
+        { icon: 'chart', value: c.attempts, label: 'Exam attempts', sub: `<b>${c.week}</b> handed in this week` },
+        { icon: c.pending_signups ? 'signup' : 'card', value: c.pending_requests + c.pending_signups, label: 'Waiting for you', sub: `<b>${c.pending_signups}</b> sign-up${c.pending_signups === 1 ? '' : 's'} · <b>${c.pending_requests}</b> credit request${c.pending_requests === 1 ? '' : 's'}`,
+          href: c.pending_signups ? '#signups' : '#requests', tone: c.pending_requests + c.pending_signups ? 'warn' : '' },
+      ])}
+      <div class="dash-cols"><div class="panel"><div class="hd"><h3>Exams handed in (whole site)</h3><span class="small muted">Last 14 days</span></div><div class="bd">
+          ${Dash.dayChart(r.handedIn, 'No exams handed in during the last 14 days.')}</div></div>
+        <div class="panel"><div class="hd"><h3>How teacher access works</h3></div><div class="bd">
+        <ul class="dash-howto">
           <li>Anyone can sign up as a teacher and build classes, questions and exams.</li>
           <li>To <b>publish</b> an exam, a teacher needs <b>full access</b> (days, e.g. a 30-day free trial) or <b>credits</b> (1 credit = 1 exam).</li>
           <li>Give access with <a href="#codes">access codes</a>, or add it directly on the <a href="#teachers">Teachers</a> page.</li>
-          <li>Teachers who pay send a <a href="#requests">credit request</a> with their payment reference; approve it once you have checked the payment.</li></ul></div></div>`;
+          <li>Teachers who pay send a <a href="#requests">credit request</a> with their payment reference; approve it once you have checked the payment.</li></ul></div></div></div></div>`;
   }
 
   const money = (n, cur) => { try { return new Intl.NumberFormat('en-PH', { style: 'currency', currency: cur || 'PHP' }).format(n); } catch (e) { return (cur || '') + ' ' + n; } };

@@ -85,6 +85,14 @@ students. Time zone Asia/Manila. Students often use phones for everything except
   (`<body class="console">`), adds rounded cards with soft shadows, a side menu with line icons, pill tags, flat
   rounded buttons, focus rings, bigger stat numbers, and stacked class cards on phones (light and dark). Same layout;
   every rule is scoped to `body.console`, so student pages and the exam screen keep `theme.css` as is.
+- **Overview pages** (teacher home `#home`, the page a teacher lands on; admin `#overview`): a greeting banner with the
+  date, what needs attention (exams open now, answers to review, shared exams / sign-ups and credit requests) and quick
+  buttons; six stat cards with icons (teacher: classes + students joined, questions + topics, published exams + drafts,
+  students + hand-ins this week, average score of the last 30 days, to review = submitted attempts with essays to grade
+  or auto-grading notes not yet checked); a bar chart of exams handed in over the last 14 days (grouped by the viewer's
+  own calendar day); the latest 6 results; a 5-step "Getting started" list until every step is done; exams open now and
+  coming up. Data: `GET /api/teacher/overview`, `GET /api/admin/overview?full=1`; drawing helpers in `public/assets/dash.js`.
+  The side menu is flat (no card) with a coloured bar on the page you are on.
 - **Fill-in-the-blank checks**: close spellings ("Feranti"), numbers just outside the range and a different unit
   ("kV" for "V") are flagged as **to check** in Results (the number decides correct/wrong; spellings stay wrong) with a
   one-click **Give full points**. Notes are for the teacher only.

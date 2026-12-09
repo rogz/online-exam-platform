@@ -77,6 +77,8 @@ fs.mkdirSync(SHOTS, { recursive: true });
   const maria = await dbOne(`SELECT credits FROM users WHERE email = 'maria@school.edu'`);
   ok(maria.credits === 5 && await toastSays(teacher, '5 free credits'), 'new teacher also gets 5 free credits');
   ok(await teacher.isHidden('#accessBanner'), 'no "need access" banner with access');
+  await teacher.waitForSelector('.dash-steps');
+  ok((await teacher.textContent('.dash-steps .hd')).includes('0 of 5 done') && (await teacher.textContent('.dash-hero h1')).includes('Maria'), 'new teacher lands on the Overview with the getting-started steps');
 
   // class
   await teacher.click('#newClass');
@@ -337,6 +339,8 @@ fs.mkdirSync(SHOTS, { recursive: true });
   await teacher.click('a[href^="#results/"]');
   await teacher.waitForSelector('[data-answers]');
   ok((await teacher.textContent('.statgrid')).includes('Essays to grade'), 'results page shows stats');
+  { const ov = await teacher.evaluate(async () => (await fetch('/api/teacher/overview')).json());
+    ok(ov.ok && ov.counts.classes >= 1 && ov.handedIn.length >= 1 && ov.latest.length >= 1 && ov.exams.some((x) => x.to_review >= 1), 'overview counts hand-ins, latest results and exams to review'); }
   ok(await teacher.isVisible('tr:has-text("Juan Dela Cruz") img.avatar-img'), 'results show the student picture');
   await teacher.click('[data-answers]');
   await teacher.waitForSelector('.dialog [data-pts]');

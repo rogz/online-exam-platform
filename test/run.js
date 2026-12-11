@@ -341,6 +341,21 @@ fs.mkdirSync(SHOTS, { recursive: true });
   ok((await teacher.textContent('.statgrid')).includes('Essays to grade'), 'results page shows stats');
   { const ov = await teacher.evaluate(async () => (await fetch('/api/teacher/overview')).json());
     ok(ov.ok && ov.counts.classes >= 1 && ov.handedIn.length >= 1 && ov.latest.length >= 1 && ov.exams.some((x) => x.to_review >= 1), 'overview counts hand-ins, latest results and exams to review'); }
+  const backT = teacher.url(), backA = admin.url();
+  { const m = await admin.evaluate(async () => (await fetch('/api/admin/monitor')).json());
+    const g = m.storage && m.storage.database;
+    ok(m.ok && g.bytes > 0 && g.limit === 512 * 1048576 && g.groups.some((x) => x.id === 'answers' && x.bytes > 0) && m.storage.disk && m.storage.disk.total > 0, 'admin storage monitor: database size, parts and server disk');
+    ok(!m.items.some((i) => i.tag === 'Storage'), 'no storage warning when there is room');
+    const post = (b) => admin.evaluate(async (body) => (await fetch('/api/admin/settings', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify(body) })).json(), b);
+    await post({ dbLimitMb: 1 });
+    const m2 = await admin.evaluate(async () => (await fetch('/api/admin/monitor')).json());
+    ok(m2.items.some((i) => i.tag === 'Storage' && i.tone === 'bad'), 'database over its limit shows in Needs your attention');
+    await post({ dbLimitMb: 512 });
+    await admin.goto(BASE + '/admin#overview'); await admin.waitForSelector('.dash-storage');
+    ok((await admin.textContent('.dash-storage')).includes('of 512 MB') && await admin.isVisible('.dash-attn'), 'admin Overview shows Storage and Needs your attention'); }
+  await teacher.goto(BASE + '/teacher#home'); await teacher.waitForSelector('.dash-attn');
+  ok((await teacher.textContent('.dash-attn')).includes('Open results'), 'teacher Overview lists exams with answers to check');
+  await admin.goto(backA); await teacher.goto(backT); await teacher.waitForSelector('[data-answers]');
   ok(await teacher.isVisible('tr:has-text("Juan Dela Cruz") img.avatar-img'), 'results show the student picture');
   await teacher.click('[data-answers]');
   await teacher.waitForSelector('.dialog [data-pts]');

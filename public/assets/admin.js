@@ -83,14 +83,24 @@
         { icon: c.pending_signups ? 'signup' : 'card', value: c.pending_requests + c.pending_signups, label: 'Waiting for you', sub: `<b>${c.pending_signups}</b> sign-up${c.pending_signups === 1 ? '' : 's'} · <b>${c.pending_requests}</b> credit request${c.pending_requests === 1 ? '' : 's'}`,
           href: c.pending_signups ? '#signups' : '#requests', tone: c.pending_requests + c.pending_signups ? 'warn' : '' },
       ])}
-      <div class="dash-cols"><div class="panel"><div class="hd"><h3>Exams handed in (whole site)</h3><span class="small muted">Last 14 days</span></div><div class="bd">
+      <div class="dash-cols"><div class="stack"><div class="panel"><div class="hd"><h3>Exams handed in (whole site)</h3><span class="small muted">Last 14 days</span></div><div class="bd">
           ${Dash.dayChart(r.handedIn, 'No exams handed in during the last 14 days.')}</div></div>
+          <div id="storageBox"><div class="panel"><div class="hd"><h3>Storage</h3></div><div class="bd small muted">Measuring…</div></div></div></div>
+        <div class="stack"><div id="attnBox"><div class="panel"><div class="hd"><h3>Needs your attention</h3></div><div class="bd small muted">Checking…</div></div></div>
         <div class="panel"><div class="hd"><h3>How teacher access works</h3></div><div class="bd">
         <ul class="dash-howto">
           <li>Anyone can sign up as a teacher and build classes, questions and exams.</li>
           <li>To <b>publish</b> an exam, a teacher needs <b>full access</b> (days, e.g. a 30-day free trial) or <b>credits</b> (1 credit = 1 exam).</li>
           <li>Give access with <a href="#codes">access codes</a>, or add it directly on the <a href="#teachers">Teachers</a> page.</li>
-          <li>Teachers who pay send a <a href="#requests">credit request</a> with their payment reference; approve it once you have checked the payment.</li></ul></div></div></div></div>`;
+          <li>Teachers who pay send a <a href="#requests">credit request</a> with their payment reference; approve it once you have checked the payment.</li></ul></div></div></div></div></div>`;
+    try {
+      const m = await api('/admin/monitor');
+      if (!$('#attnBox')) return; // the admin went to another page meanwhile
+      $('#attnBox').innerHTML = Dash.attention(m.items, 'Nothing needs your attention right now.');
+      $('#storageBox').innerHTML = Dash.storage(m.storage);
+    } catch (e) {
+      if ($('#storageBox')) $('#storageBox').innerHTML = '<div class="note bad">' + esc(e.message) + '</div>';
+    }
   }
 
   const money = (n, cur) => { try { return new Intl.NumberFormat('en-PH', { style: 'currency', currency: cur || 'PHP' }).format(n); } catch (e) { return (cur || '') + ' ' + n; } };
@@ -277,6 +287,8 @@
         <div class="hint">Leave this off until a test on a real computer shows "verified" on the Safe Exam Browser test page (open <b>${location.origin.replace(/^http/, 'seb')}/seb/check.seb</b> there). Off: any Safe Exam Browser is accepted and Results shows whether it was verified.</div></div>
       <div class="paymethod"><label class="check"><input type="checkbox" id="sPause"${s.updatesPaused ? ' checked' : ''}> <b>Pause site updates</b> (e.g. during exam week)</label>
         <div class="hint">While on, new versions of the site are not installed, so nothing changes during your exams. Updates also wait by themselves while students are taking an exam. Turn it off after the exams.</div></div>
+      <div class="field"><label for="sDbLimit">Database size limit (MB)</label><input type="number" id="sDbLimit" min="1" value="${esc(s.dbLimitMb)}" style="max-width:140px">
+        <div class="hint">Your database plan's storage limit, for the Storage box on the Overview. Neon's free plan: 512 MB. You are warned at 80%.</div></div>
       <div class="paymethod" id="sBackups"><div class="small muted">Checking backups…</div></div>
       <h3 class="settings-h">Support</h3>
       <div class="field"><label for="sSupport">Support contact <span class="muted">(optional)</span></label><input type="text" id="sSupport" value="${esc(s.supportContact)}" placeholder="e.g. Email support@abnjworks.com"></div>
@@ -323,7 +335,7 @@
       await api('/admin/settings', { siteName: $('#sName').value, timeZone: $('#sTz').value, teacherSignup: $('#sTeachMode').value !== 'closed', teacherApproval: $('#sTeachMode').value === 'approval', studentSignup: $('#sStud').checked, signupCredits: $('#sWelcome').value,
         paymentsEnabled: $('#sPayOn').checked, creditPackages: $('#sPack').value, currency: $('#sCur').value, bankEnabled: $('#sBankOn').checked, bankDetails: $('#sBank').value,
         paypalEnabled: $('#sPpOn').checked, paypalLink: $('#sPpLink').value, otherEnabled: $('#sOtherOn').checked,
-        paymentInstructions: $('#sPay').value, supportContact: $('#sSupport').value, updatesPaused: $('#sPause').checked, sebStrict: $('#sSebStrict').checked });
+        paymentInstructions: $('#sPay').value, supportContact: $('#sSupport').value, dbLimitMb: $('#sDbLimit').value, updatesPaused: $('#sPause').checked, sebStrict: $('#sSebStrict').checked });
       toast('Settings saved');
     };
   }

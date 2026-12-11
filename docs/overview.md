@@ -93,6 +93,17 @@ students. Time zone Asia/Manila. Students often use phones for everything except
   own calendar day); the latest 6 results; a 5-step "Getting started" list until every step is done; exams open now and
   coming up. Data: `GET /api/teacher/overview`, `GET /api/admin/overview?full=1`; drawing helpers in `public/assets/dash.js`.
   The side menu is flat (no card) with a coloured bar on the page you are on.
+- **Needs your attention** (both Overviews): a short list with a tag (Grade, Team, Draft, Class, Access / Approve,
+  Payment, Storage, Disk, Updates, Backup) and a link. Teacher (built in `teacher.js` from `/api/teacher/overview`):
+  exams with essays to grade or auto-grading notes to check, exams shared with them, drafts whose opening time has
+  passed, open exams whose class has no students, full access ending within 7 days / no access with drafts waiting.
+  Admin (`GET /api/admin/monitor`): sign-ups and credit requests waiting, database 80%+ full (95% = red), camera
+  pictures that fell back into the database, server disk 90%+ full, site updates paused, newest backup older than 2 days.
+- **Storage monitor** (admin Overview, `src/storage.js`): database size (`pg_database_size`) against **Site settings →
+  Database size limit (MB)** (`dbLimitMb`, default 512 = Neon free plan), split into the database's own files, students'
+  answers and grades, questions, camera picture records, profile pictures, and accounts/classes/exams; growth from the
+  `storage_log` table (one row per day the admin opens the Overview, so nothing runs in the background or wakes the
+  database) with an estimate of when it is full; the server disk (free/total, camera pictures and sound clips, backups).
 - **Fill-in-the-blank checks**: close spellings ("Feranti"), numbers just outside the range and a different unit
   ("kV" for "V") are flagged as **to check** in Results (the number decides correct/wrong; spellings stay wrong) with a
   one-click **Give full points**. Notes are for the teacher only.

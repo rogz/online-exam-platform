@@ -317,6 +317,28 @@ router.get('/backups/:name', async (req, res) => {
   if (!f || !require('fs').existsSync(f)) throw fail(404, 'NOT_FOUND', 'Backup not found.');
   res.download(f);
 });
+/** Things the admin should look at, and the storage monitor (both on the Overview). */
+router.get('/monitor', async (req, res) => {
+  const s = await getSettings();
+  const storage = await require('../storage').report(s.dbLimitMb);
+  const c = await db.one(`SELECT (SELECT count(*) FROM users WHERE pending_approval)::int AS signups,
+      (SELECT count(*) FROM credit_requests WHERE status = 'pending')::int AS requests`);
+  const items = [];
+  const pl = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+  if (c.signups) items.push({ tag: 'Approve', tone: 'warn', text: pl(c.signups, 'teacher sign-up') + ' waiting for your approval.', link: '#signups', linkText: 'Review sign-ups' });
+  if (c.requests) items.push({ tag: 'Payment', tone: 'warn', text: pl(c.requests, 'credit request') + ' waiting. Check the payment, then approve.', link: '#requests', linkText: 'Review requests' });
+  const d = storage.database, pct = d.bytes / d.limit * 100;
+  if (pct >= 80) items.push({ tag: 'Storage', tone: pct >= 95 ? 'bad' : 'warn', text: `The database is ${Math.round(pct)}% full. Archive old classes, or move to a bigger database plan, before it runs out.`, link: '#settings', linkText: 'Database size limit' });
+  if (d.picturesInDb) items.push({ tag: 'Disk', tone: 'warn', text: pl(d.picturesInDb, 'camera picture') + ' went into the database because the server disk could not be written. Check the server disk.' });
+  const k = storage.disk;
+  if (k && k.used / k.total >= 0.9) items.push({ tag: 'Disk', tone: k.used / k.total >= 0.97 ? 'bad' : 'warn', text: `The server disk is ${Math.round(k.used / k.total * 100)}% full. Camera pictures and backups need room.` });
+  if (s.updatesPaused) items.push({ tag: 'Updates', tone: 'info', text: 'Site updates are paused. Turn this off after exam week so fixes and new features install.', link: '#settings', linkText: 'Site settings' });
+  if (process.env.DATABASE_URL && process.env.BACKUPS !== 'off') {
+    const b = (await backup.list())[0];
+    if (!b || Date.now() - new Date(b.at).getTime() > 2 * 86400000) items.push({ tag: 'Backup', tone: 'warn', text: b ? 'The newest database backup is more than 2 days old. Nightly backups may have stopped.' : 'No database backup on the server yet.', link: '#settings', linkText: 'Backups' });
+  }
+  res.json({ ok: true, items, storage, dbLimitMb: s.dbLimitMb });
+});
 router.post('/settings', async (req, res) => res.json({ ok: true, settings: await saveSettings(req.body || {}) }));
 
 module.exports = router;

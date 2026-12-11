@@ -410,3 +410,9 @@ CREATE TABLE IF NOT EXISTS keyin_links (
   uses        integer NOT NULL DEFAULT 0
 );
 ALTER TABLE attempts ADD COLUMN IF NOT EXISTS paper_id uuid;
+-- Storage monitor (admin Overview): one row per day the admin looked, to show how fast the database grows.
+CREATE TABLE IF NOT EXISTS storage_log (
+  day        date PRIMARY KEY,
+  db_bytes   bigint NOT NULL,
+  disk_used  bigint
+);

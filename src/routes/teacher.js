@@ -162,6 +162,7 @@ router.get('/overview', async (req, res) => {
         WHERE x.teacher_id = $1 AND a.status = 'SUBMITTED' AND a.submitted_at > now() - interval '7 days')::int AS week`, [id]);
   const exams = await db.many(
     `SELECT x.id, x.title, x.published, x.archived, x.start_at, x.end_at, c.name AS class_name,
+            (SELECT count(*) FROM enrollments e WHERE e.class_id = x.class_id)::int AS enrolled,
             (SELECT count(*) FROM attempts a WHERE a.exam_id = x.id AND a.status = 'SUBMITTED')::int AS submitted_count,
             (SELECT count(*) FROM attempts a WHERE a.exam_id = x.id AND a.status = 'SUBMITTED' AND a.voided_at IS NULL
                AND (coalesce(a.pending_essays, 0) > 0 OR EXISTS (SELECT 1 FROM responses r WHERE r.attempt_id = a.id AND r.note <> '' AND NOT r.note_checked)))::int AS to_review

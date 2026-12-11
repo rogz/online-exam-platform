@@ -81,5 +81,49 @@
     const d = Math.floor(s / 86400); return d === 1 ? 'yesterday' : d + ' days ago';
   };
 
-  window.Dash = { ICONS, hero, stats, dayChart, steps, ago, greeting };
+  /** "Needs your attention": items = [{tag, tone: warn|bad|info, text, link, linkText}] */
+  function attention(items, emptyText) {
+    return `<div class="panel dash-attn"><div class="hd"><h3>Needs your attention</h3>${items.length ? `<span class="small muted">${items.length}</span>` : ''}</div><div class="bd">
+      ${items.length ? `<ul>${items.map((i) => `<li><span class="dash-flag ${i.tone || ''}">${esc(i.tag)}</span><div>${esc(i.text)}
+        ${i.link ? `<div><a href="${esc(i.link)}">${esc(i.linkText || 'Open')}</a></div>` : ''}</div></li>`).join('')}</ul>`
+        : `<p class="dash-ok">${ICONS.check}<span>${esc(emptyText || 'Nothing needs your attention right now.')}</span></p>`}</div></div>`;
+  }
+
+  const fmtBytes = (b) => {
+    b = Number(b) || 0;
+    if (b < 1024) return b + ' B';
+    const u = ['KB', 'MB', 'GB', 'TB']; let i = -1;
+    do { b /= 1024; i++; } while (b >= 1024 && i < u.length - 1);
+    return (b >= 100 || i === 0 ? Math.round(b) : b.toFixed(1)) + ' ' + u[i];
+  };
+  const pctText = (p) => (p < 10 ? p.toFixed(1) : Math.round(p)) + '%';
+  const meter = (p) => `<div class="dash-meter ${p >= 95 ? 'bad' : p >= 80 ? 'warn' : ''}"><i style="width:${Math.min(100, Math.max(p, 1.2)).toFixed(1)}%"></i></div>`;
+
+  /** The storage panel (admin Overview). */
+  function storage(st) {
+    const d = st.database, p = d.bytes / d.limit * 100;
+    let grow = 'How fast it grows shows here after a week of use.';
+    if (d.growth) {
+      const g = d.growth;
+      if (g.bytes <= 0) grow = `No growth in the last ${g.days} days.`;
+      else {
+        const daysLeft = (d.limit - d.bytes) / g.perDay;
+        const left = daysLeft > 3650 ? 'more than 10 years' : daysLeft > 730 ? 'about ' + Math.round(daysLeft / 365) + ' years' : daysLeft > 60 ? 'about ' + Math.round(daysLeft / 30) + ' months' : 'about ' + Math.max(1, Math.round(daysLeft)) + ' days';
+        grow = `Grew ${fmtBytes(g.bytes)} in the last ${g.days} days (about ${fmtBytes(g.perDay)} a day). At this rate it is full in ${left}.`;
+      }
+    }
+    const groups = d.groups.filter((g) => g.bytes > 0).sort((a, b) => (a.id === 'base' ? -1 : b.id === 'base' ? 1 : b.bytes - a.bytes));
+    const k = st.disk;
+    const kp = k ? k.used / k.total * 100 : 0;
+    return `<div class="panel dash-storage"><div class="hd"><h3>Storage</h3><a class="small" href="#settings">Settings</a></div><div class="bd">
+      <div class="dash-srow"><b>Database</b><span>${fmtBytes(d.bytes)} of ${fmtBytes(d.limit)} · <b>${pctText(p)}</b></span></div>
+      ${meter(p)}<p class="small muted dash-grow">${esc(grow)}</p>
+      <table class="dash-parts">${groups.map((g) => `<tr><td>${esc(g.label)}</td><td>${fmtBytes(g.bytes)}</td></tr>`).join('')}</table>
+      ${k ? `<div class="dash-srow dash-disk"><b>Server disk</b><span>${fmtBytes(k.free)} free of ${fmtBytes(k.total)} · <b>${pctText(kp)}</b> used</span></div>${meter(kp)}
+        <table class="dash-parts"><tr><td>Camera pictures and sound clips${k.pictures.files ? ' (' + k.pictures.files + ')' : ''}</td><td>${fmtBytes(k.pictures.bytes)}</td></tr>
+          <tr><td>Database backups${k.backups.files ? ' (' + k.backups.files + ')' : ''}</td><td>${fmtBytes(k.backups.bytes)}</td></tr></table>` : ''}
+    </div></div>`;
+  }
+
+  window.Dash = { ICONS, hero, stats, dayChart, steps, ago, greeting, attention, storage, fmtBytes };
 })();

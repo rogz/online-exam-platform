@@ -223,3 +223,28 @@ body.console .dash table.list tr:first-child td { border-top: 0; }
 :root[data-theme="dark"] body.console .dash-stat.warn .dash-ico { background: #3d2f12; color: #f2c46a; }
 :root[data-theme="dark"] body.console .sidenav .me { border-bottom-color: var(--line); }
 :root[data-theme="dark"] body.console .sidenav a.on { box-shadow: inset 3px 0 0 var(--link); }
+
+/* Needs your attention / Storage (Overview pages) */
+body.console .dash-attn ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+body.console .dash-attn li { display: flex; gap: 12px; align-items: flex-start; line-height: 1.5; }
+body.console .dash-attn li a { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+body.console .dash-flag { flex: none; min-width: 64px; text-align: center; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+  padding: 3px 8px; border-radius: 3px; background: var(--panel-alt); color: var(--text); border: 1px solid var(--line); margin-top: 1px; }
+body.console .dash-flag.warn { background: #fff3d6; border-color: #f1d58f; color: #7a4d00; }
+body.console .dash-flag.bad { background: #fde4e4; border-color: #f2b2b2; color: #9b1c1c; }
+body.console .dash-flag.info { background: var(--select); border-color: transparent; color: var(--accent); }
+body.console .dash-ok { display: flex; gap: 10px; align-items: center; margin: 0; color: var(--muted); }
+body.console .dash-ok svg { flex: none; width: 22px; height: 22px; padding: 4px; border-radius: 50%; background: #2e9b5a; color: #fff; }
+body.console .dash-srow { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; font-size: 14.5px; }
+body.console .dash-srow b { font-weight: 700; }
+body.console .dash-meter { height: 10px; border-radius: 10px; background: var(--line-soft); overflow: hidden; margin: 10px 0 8px; }
+body.console .dash-meter i { display: block; height: 100%; border-radius: 10px; background: var(--primary); }
+body.console .dash-meter.warn i { background: #d99a1e; }
+body.console .dash-meter.bad i { background: #c93b3b; }
+body.console .dash-grow { margin: 0 0 10px; }
+body.console table.dash-parts { width: 100%; border-collapse: collapse; font-size: 14px; }
+body.console table.dash-parts td { padding: 8px 0; border-top: 1px solid var(--line-soft); color: var(--muted); }
+body.console table.dash-parts td:last-child { text-align: right; font-weight: 700; color: var(--text); white-space: nowrap; padding-left: 12px; }
+body.console .dash-disk { margin-top: 18px; }
+:root[data-theme="dark"] body.console .dash-flag.warn { background: #3d2f12; border-color: #5a4518; color: #f2c46a; }
+:root[data-theme="dark"] body.console .dash-flag.bad { background: #451c1c; border-color: #6a2a2a; color: #f4a3a3; }

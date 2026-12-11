@@ -90,6 +90,20 @@
       { done: c.students > 0, title: 'Students join', text: 'Share the class code or join link (e.g. in Google Classroom).', href: '#classes' },
     ];
     const allDone = stepList.every((s) => s.done);
+    // things to look at, most urgent first
+    const attn = [];
+    review.slice(0, 5).forEach((x) => attn.push({ tag: 'Grade', tone: 'warn', text: `${x.title}: ${pl(x.to_review, 'student')} with essays to grade or answers to check.`, link: '#results/' + x.id, linkText: 'Open results' }));
+    if (review.length > 5) attn.push({ tag: 'Grade', tone: 'warn', text: `${review.length - 5} more exam${review.length - 5 === 1 ? '' : 's'} with answers to check.`, link: '#exams', linkText: 'Exams & results' });
+    if (r.pendingShares) attn.push({ tag: 'Team', tone: 'info', text: `${pl(r.pendingShares, 'exam')} shared with you, waiting for you to accept.`, link: '#team', linkText: 'Open Team' });
+    live.filter((x) => !x.published && x.start_at && new Date(x.start_at) < now && !(x.end_at && new Date(x.end_at) < now))
+      .forEach((x) => attn.push({ tag: 'Draft', tone: 'warn', text: `${x.title} is not published, but its opening time has passed. Students can't see it.`, link: '#exam/' + x.id, linkText: 'Edit and publish' }));
+    open.filter((x) => !x.enrolled).forEach((x) => attn.push({ tag: 'Class', tone: 'warn', text: `${x.title} is open, but no students have joined ${x.class_name} yet.`, link: '#classes', linkText: 'Class code' }));
+    const acc = me.user.access || {};
+    if (me.user.role !== 'admin') {
+      const daysLeft = acc.timeOk && acc.until ? (new Date(acc.until) - now) / 86400000 : null;
+      if (daysLeft != null && daysLeft < 7) attn.push({ tag: 'Access', tone: 'info', text: `Your full access ends on ${App.fmtDay(acc.until)}${acc.credits ? '. After that you have ' + pl(acc.credits, 'credit') : ''}.`, link: '#account', linkText: 'My account' });
+      else if (!acc.canPublish && drafts) attn.push({ tag: 'Access', tone: 'warn', text: 'You need an access code or credits to publish your drafts.', link: '#account', linkText: 'My account' });
+    }
     const examRow = (x, when) => `<li><a href="#results/${x.id}"><b>${esc(x.title)}</b></a><div class="small muted">${esc(x.class_name)} · ${when}</div></li>`;
     const upcoming = `<div class="panel"><div class="hd"><h3>Open now and coming up</h3><a class="small" href="#exams">All exams</a></div><div class="bd">
       ${open.length || soon.length ? `<ul class="dash-list">${open.map((x) => examRow(x, '<span class="tag ok">Open</span> ' + (x.end_at ? 'closes ' + esc(App.fmtDate(x.end_at)) : 'no closing time') + ' · ' + x.submitted_count + ' handed in')).join('')}
@@ -114,6 +128,7 @@
             <td class="small muted nowrap">${esc(Dash.ago(a.submitted_at))}</td><td class="actions"><a class="btn small" href="#results/${a.exam_id}">Open</a></td></tr>`).join('')}</tbody></table></div>`
             : '<div class="bd"><p class="muted small" style="margin:0">No exams handed in yet. Students’ latest results will show here.</p></div>'}</div>
       </div><div class="stack">
+        ${Dash.attention(attn, 'Nothing needs your attention. Grading is up to date.')}
         ${allDone ? '' : Dash.steps(stepList)}
         ${upcoming}
       </div></div></div>`;

@@ -23,7 +23,8 @@ const DEFAULTS = {
   paymentInstructions: 'To buy credits, send payment by GCash to 09XX XXX XXXX (ABNJ Works), then submit a request with the reference number. Credits are added once the payment is confirmed.',
   supportContact: '',
   updatesPaused: false,                // exam week: site updates wait until this is turned off (see deploy/remote-deploy.sh)
-  sebStrict: false,                    // Strict exams: accept Safe Exam Browser only when its Config Key matches (see src/seb.js)
+  sebStrict: false,
+  dbLimitMb: 512,                      // the database plan's size limit, for the storage monitor (Neon free plan: 512 MB)                    // Strict exams: accept Safe Exam Browser only when its Config Key matches (see src/seb.js)
 };
 
 // Settings are kept in memory for a few minutes, so visitors who only look at pages (and search engine
@@ -56,7 +57,7 @@ async function saveSettings(patch) {
     if (patch[key] === undefined) continue;
     let v = patch[key];
     if (typeof DEFAULTS[key] === 'boolean') v = v === true || v === 'true';
-    else if (typeof DEFAULTS[key] === 'number') { v = Math.round(Number(v)); if (!Number.isFinite(v) || v < 0 || v > 1000) { const { fail } = require('./util'); throw fail(400, 'BAD_INPUT', 'Enter a number from 0 to 1000.'); } }
+    else if (typeof DEFAULTS[key] === 'number') { v = Math.round(Number(v)); const max = key === 'dbLimitMb' ? 1000000 : 1000; if (!Number.isFinite(v) || v < 0 || v > max || (key === 'dbLimitMb' && v < 1)) { const { fail } = require('./util'); throw fail(400, 'BAD_INPUT', key === 'dbLimitMb' ? 'Enter the database size limit in MB, e.g. 512.' : 'Enter a number from 0 to 1000.'); } }
     else v = String(v).slice(0, 4000);
     if ((key === 'bankQr' || key === 'otherQr') && v && !/^[0-9a-f-]{36}$/i.test(v)) continue;
     if (key === 'currency') {

@@ -2180,8 +2180,17 @@ fs.mkdirSync(SHOTS, { recursive: true });
       await Promise.all(Array.from(host.querySelectorAll('img')).map((im) => im.decode().catch(() => {})));
       const over = pgs.slice(1).map((p) => { const bd = p.querySelector('.pp-bd'), f = p.querySelector('.pp-pf'); return bd && bd.lastElementChild ? bd.lastElementChild.getBoundingClientRect().bottom - f.getBoundingClientRect().top : -1; });
       host.remove();
-      return { pages: pgs.length, worst: Math.max(...over) };
+      // the same problem six times: one that doesn't fit is split, its answer lines / solution continue on the next page
+      const pr = c.papers[0].items.find((it) => (String(c.questions[it.id].text).match(/_{3,}/g) || []).length > 1);
+      const c2 = Object.assign({}, c, { papers: [Object.assign({}, c.papers[0], { items: Array(6).fill(pr) })] });
+      const h2 = document.createElement('div'); h2.style.cssText = 'position:absolute;left:-20000px;top:0'; document.body.appendChild(h2);
+      const p2 = EWPaper.layout(c2, c2.papers[0], h2); p2.forEach((p) => h2.appendChild(p));
+      const over2 = p2.slice(1).map((p) => { const bd = p.querySelector('.pp-bd'), f = p.querySelector('.pp-pf'); return bd.lastElementChild.getBoundingClientRect().bottom - f.getBoundingClientRect().top; });
+      const cont = p2.filter((p) => /\(continued\)/.test(p.textContent)).length;
+      h2.remove();
+      return { pages: pgs.length, worst: Math.max(...over, ...over2), cont, pages2: p2.length };
     }, anaX);
+    ok(fits.cont > 0, 'a problem that does not fit at the bottom of a page continues on the next page (' + fits.cont + ' continued, ' + fits.pages2 + ' pages)');
     ok(fits.worst <= 0, 'paper pages with large pictures: nothing runs over the page footer (' + fits.pages + ' pages, closest ' + Math.round(fits.worst) + ' px)');
     await ana.evaluate(() => document.getElementById('paperLook').remove());
 

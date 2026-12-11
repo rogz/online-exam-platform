@@ -140,7 +140,7 @@
         box.appendChild(r);
       });
       b.appendChild(box);
-      if (bl.tail) b.appendChild(txt('div', 'pp-tq', bl.tail));
+      if (bl.tail) b.appendChild(txt('div', 'pp-tq pp-tail', bl.tail));
       const sp = SPACE[ex.workSpace];
       if (sp) { const w = el('div', 'pp-work', '<span>Solution</span>'); w.style.minHeight = Math.min(sp, 760) + 'px'; w.dataset.space = sp; b.appendChild(w); }
     } else {
@@ -186,6 +186,39 @@
     return pg;
   }
 
+  /** Splits a problem (in the page, so it can be measured) into [the part that fits in `avail` px, the rest], or null. */
+  function splitProb(b, avail) {
+    const bls = b.querySelector('.pp-bls');
+    if (!b.classList.contains('pp-kprob') || !bls || avail < 120) return null;
+    const rows = Array.from(bls.children), work = b.querySelector('.pp-work'), hasPic = !!b.querySelector('img.pp-qi');
+    const head = b.querySelector('.pp-hd > b'), num = head ? head.textContent : '';
+    for (let k = rows.length; k >= 0; k--) {
+      if (k === rows.length && !work) continue; // nothing would be left for the next page
+      if (k > 0 && rows[k - 1].classList.contains('pp-leadrow')) continue; // "Under load:" stays with its line
+      if (k === 0 && !hasPic) break; // the question alone: move the whole problem instead
+      const p1 = b.cloneNode(true);
+      const w1 = p1.querySelector('.pp-work'); if (w1) w1.remove();
+      if (k < rows.length) { const t = p1.querySelector('.pp-tail'); if (t) t.remove(); }
+      const b1 = p1.querySelector('.pp-bls');
+      if (k === 0) b1.remove(); else Array.from(b1.children).slice(k).forEach((r) => r.remove());
+      b.replaceWith(p1);
+      const h1 = p1.offsetHeight;
+      if (h1 > avail) { p1.replaceWith(b); continue; }
+      if (work && avail - h1 >= 100) { // the room left on this page is space for the solution too
+        const w = el('div', 'pp-work', '<span>Solution</span>'); w.style.minHeight = '60px'; w.dataset.space = '1'; p1.appendChild(w);
+      }
+      const p2 = el('div', 'pp-blk pp-kprob pp-cont');
+      const hd = el('div', 'pp-hd'); hd.append(el('b', '', esc(num)), el('i', '', '(continued)')); p2.appendChild(hd);
+      if (k < rows.length) {
+        const b2 = el('div', bls.className); rows.slice(k).forEach((r) => b2.appendChild(r)); p2.appendChild(b2);
+        const t = b.querySelector('.pp-tail'); if (t) p2.appendChild(t);
+      }
+      if (work) p2.appendChild(work);
+      return [p1, p2];
+    }
+    return null;
+  }
+
   /** Lays out one paper into pages (inside `host`, which must be in the page so heights can be measured). */
   function layout(content, paper, host) {
     const ex = content.exam;
@@ -213,20 +246,27 @@
     let page = null, used = 0;
     const newPage = () => { page = el('div', 'pp-bd'); pages.push(page); used = 0; probe.replaceChild(page, probe.querySelector('.pp-bd')); };
     newPage();
-    blocks.forEach((b) => {
+    const queue = blocks.slice();
+    while (queue.length) {
+      const b = queue.shift();
       page.appendChild(b);
       let h = b.offsetHeight + 10;
       const sp = b.querySelector('[data-space]');
       if (sp && Number(sp.dataset.space) >= 2000) { // a full page of space: a page of its own
         if (page.children.length > 1) { page.removeChild(b); newPage(); page.appendChild(b); }
-        b.classList.add('pp-grow'); sp.style.minHeight = '120px'; newPage(); return;
+        b.classList.add('pp-grow'); sp.style.minHeight = '120px'; newPage(); continue;
       }
-      if (used + h > room && page.children.length > 1) { page.removeChild(b); newPage(); page.appendChild(b); h = b.offsetHeight + 10; }
+      if (used + h > room) {
+        // a problem that doesn't fit: the question (and its picture) stays here with the answer lines that fit; the rest continues on the next page
+        let parts = splitProb(b, room - used - 10);
+        if (!parts && page.children.length > 1) { page.removeChild(b); newPage(); page.appendChild(b); h = b.offsetHeight + 10; if (h > room) parts = splitProb(b, room - 10); }
+        if (parts) { used += parts[0].offsetHeight + 10; queue.unshift(parts[1]); newPage(); continue; }
+      }
       if (h > room) { // taller than a page: shrink it to fit
         const s = Math.max(0.5, room / h); b.style.zoom = s; h = room;
       }
       used += h;
-    });
+    }
     if (!page.children.length) pages.pop();
     // the last problem or essay on a page gets the rest of the page for writing
     pages.forEach((pg) => { const last = pg.lastElementChild; if (last && last.querySelector('[data-space]')) last.classList.add('pp-grow'); });

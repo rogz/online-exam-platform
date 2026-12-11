@@ -236,6 +236,9 @@ For departmental exams (several sections of one course, 200+ students): one teac
   (print or CSV), one PDF per student and *New paper* (not after keying in).
   Question pictures are loaded and their sizes noted before the pages are laid out (each `<img>` gets its width and
   height), so a picture still loading can't make a problem and its answer lines run over the page footer (fixed Dec 2026).
+  To save paper, pictures print at most 75% of the text width (max 248 px high), and a problem with 3 or more answer
+  lines puts them in two columns ("Under load:"-style lead lines span both). Part letters a) … z), (a) … (z) and
+  i) … x) are recognized (j–z in brackets only when not glued to a word, so "current(s)" is not a letter).
 - **The paper** is **long bond paper, 8.5 × 13 in**. Page 1 is a cover with only the name, ID number, course, code,
   instructions, the score box, a receipt line and *Do not turn this page until your teacher says to start*: no
   question shows on it. The questions start on page 2; every page has the name, ID and code at the top and

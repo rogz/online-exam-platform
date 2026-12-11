@@ -34,10 +34,13 @@
 .ewp .pp-ch{display:grid;grid-template-columns:1fr 1fr;gap:1px 18px;margin:3px 0 0}
 .ewp .pp-ch.pp-one{grid-template-columns:1fr}
 .ewp .pp-ch span b{margin-right:4px}
-.ewp img.pp-qi{display:block;max-width:100%;height:auto;max-height:330px;margin:6px auto;object-fit:contain}
+.ewp img.pp-qi{display:block;max-width:75%;height:auto;max-height:248px;margin:6px auto;object-fit:contain}
 .ewp .pp-kprob .pp-hd{display:flex;gap:8px;align-items:baseline}
 .ewp .pp-bls{margin:6px 0 4px 22px;display:grid;gap:7px}
 .ewp .pp-bl{display:grid;grid-template-columns:22px auto minmax(130px,220px) auto auto;gap:6px;align-items:end}
+.ewp .pp-bls.pp-two{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:9px 26px;margin-left:10px}
+.ewp .pp-two .pp-bl{grid-template-columns:20px auto minmax(115px,1fr) auto auto;gap:5px}
+.ewp .pp-two .pp-bl.pp-leadrow{grid-column:1/-1}
 .ewp .pp-bl .pp-lead{grid-column:2/6;font-style:italic}
 .ewp .pp-bl .pp-box{border-bottom:1.2px solid #111;height:22px}
 .ewp .pp-work{border:1px dashed #888;border-radius:3px;margin-top:6px;position:relative;flex:1}
@@ -128,9 +131,9 @@
     hd.appendChild(t); b.appendChild(hd);
     if (q.image) b.appendChild(qImg(q));
     if (bl) {
-      const box = el('div', 'pp-bls');
+      const box = el('div', 'pp-bls' + (bl.lines.length >= 3 ? ' pp-two' : '')); // 3 or more answers: two columns
       bl.lines.forEach((ln, i) => {
-        if (ln.lead) { const r = el('div', 'pp-bl'); r.append(el('span', '', esc(ln.tag)), txt('span', 'pp-lead', ln.lead)); box.appendChild(r); }
+        if (ln.lead) { const r = el('div', 'pp-bl pp-leadrow'); r.append(el('span', '', esc(ln.tag)), txt('span', 'pp-lead', ln.lead)); box.appendChild(r); }
         const r = el('div', 'pp-bl');
         r.append(el('span', '', ln.lead ? '' : esc(ln.tag)), txt('span', '', ln.label ? ln.label + (/[=:]\s*$/.test(ln.label) ? '' : ' =') : ''), el('span', 'pp-box'), txt('span', '', ln.unit || ''),
           el('span', 'pp-pts', q.blankPoints ? esc(ptsText(q.blankPoints[i])) : ''));

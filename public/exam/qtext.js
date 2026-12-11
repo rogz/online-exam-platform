@@ -85,9 +85,9 @@
     MATH.lastIndex = 0;
     return s.replace(MATH, (m) => (m === '\\$' ? m : '\u0001'.repeat(m.length)));
   }
-  const ENUM_AT_START = /^\s*\(?\s*([a-h]|i{1,3}|iv|vi{0,3}|ix|x|\d{1,2})\s*\)\s*/i;
+  const ENUM_AT_START = /^\s*\(?\s*([a-z]|i{1,3}|iv|vi{0,3}|ix|x|\d{1,2})\s*\)\s*/i;
   // what can come right before a label: (a)  a)  ;  :  ,  a new line  a sentence end  "and"
-  const SEP = /\(\s*(?:[a-h]|i{1,3}|iv|vi{0,3}|ix|x|\d{1,2})\s*\)|(?:^|(?<=\s))(?:[a-h]|\d{1,2})\)|;|:(?=\s|$)|,(?=\s)|\n|[.?!](?=\s)|\band\b|\bthen\b/gi;
+  const SEP = /\(\s*(?:[a-h]|i{1,3}|iv|vi{0,3}|ix|x|\d{1,2})\s*\)|(?<![a-z0-9])\(\s*[j-z]\s*\)|(?:^|(?<=\s))(?:[a-z]|\d{1,2})\)|;|:(?=\s|$)|,(?=\s)|\n|[.?!](?=\s)|\band\b|\bthen\b/gi;
   const isEnum = (t) => /\)\s*$/.test(t);
 
   /** Where the label of a blank starts in the text before it: { cut, start } (cut = end of the text before the label). */

@@ -34,7 +34,7 @@
 .ewp .pp-ch{display:grid;grid-template-columns:1fr 1fr;gap:1px 18px;margin:3px 0 0}
 .ewp .pp-ch.pp-one{grid-template-columns:1fr}
 .ewp .pp-ch span b{margin-right:4px}
-.ewp img.pp-qi{display:block;max-width:100%;max-height:330px;margin:6px auto;object-fit:contain}
+.ewp img.pp-qi{display:block;max-width:100%;height:auto;max-height:330px;margin:6px auto;object-fit:contain}
 .ewp .pp-kprob .pp-hd{display:flex;gap:8px;align-items:baseline}
 .ewp .pp-bls{margin:6px 0 4px 22px;display:grid;gap:7px}
 .ewp .pp-bl{display:grid;grid-template-columns:22px auto minmax(130px,220px) auto auto;gap:6px;align-items:end}
@@ -84,6 +84,12 @@
   const ptsText = (p) => '(' + p + (p === 1 ? ' pt' : ' pts') + ')';
   const nBlanks = (q) => (q.type === 'FIB' ? (String(q.text).match(/_{3,}/g) || []).length : 0);
   const kind = (q) => (q.type === 'ESSAY' ? 'essay' : nBlanks(q) > 1 ? 'prob' : 'obj');
+  /** A question's picture; with its size known (preload), it takes the same room before and after it loads. */
+  const qImg = (q) => {
+    const im = Object.assign(el('img', 'pp-qi'), { src: q.image.src, alt: '' });
+    if (q.image.w && q.image.h) { im.width = q.image.w; im.height = q.image.h; }
+    return im;
+  };
   const SPACE = { none: 0, quarter: 240, half: 480, full: 2000 }; // sized for the 13-in page
 
   /** The questions of one paper, in its order, with its choice letters. */
@@ -105,7 +111,7 @@
       if (q.type === 'TF') t.append(' ', el('i', '', '[True | False]'));
       t.append(' ', el('span', 'pp-pts', esc(ptsText(q.points)) + (q.bonus ? ' bonus' : '')));
       body.appendChild(t);
-      if (q.image) body.appendChild(Object.assign(el('img', 'pp-qi'), { src: q.image.src, alt: '' }));
+      if (q.image) body.appendChild(qImg(q));
       if (q.type === 'MC') {
         const long = q.choices.some((c) => String(c.text).length > 38);
         const ch = el('div', 'pp-ch' + (long ? ' one' : ''));
@@ -120,7 +126,7 @@
     const t = txt('div', 'pp-tq', bl ? bl.stem : q.text);
     t.append(' ', el('span', 'pp-pts', esc(ptsText(q.points)) + (q.bonus ? ' bonus' : '')));
     hd.appendChild(t); b.appendChild(hd);
-    if (q.image) b.appendChild(Object.assign(el('img', 'pp-qi'), { src: q.image.src, alt: '' }));
+    if (q.image) b.appendChild(qImg(q));
     if (bl) {
       const box = el('div', 'pp-bls');
       bl.lines.forEach((ln, i) => {
@@ -243,8 +249,12 @@
   /** Pictures are loaded first (so heights are right). */
   async function preload(content) {
     const host = hostBox();
-    Object.values(content.questions).forEach((q) => { if (q.image) host.appendChild(Object.assign(el('img'), { src: q.image.src })); });
-    await imagesReady(host); host.remove();
+    const list = Object.values(content.questions).filter((q) => q.image);
+    list.forEach((q) => host.appendChild(Object.assign(el('img'), { src: q.image.src })));
+    await imagesReady(host);
+    // keep each picture's size: the pages are measured with it, so a picture that is still loading can't make a page overflow
+    Array.from(host.querySelectorAll('img')).forEach((im, i) => { if (im.naturalWidth) Object.assign(list[i].image, { w: im.naturalWidth, h: im.naturalHeight }); });
+    host.remove();
   }
 
   /** All papers in one print job. */
@@ -264,6 +274,7 @@
       pages.forEach((pg) => w.document.body.appendChild(w.document.importNode(pg, true)));
     }
     host.remove();
+    await imagesReady(w.document.body);
     w.document.querySelector('.noprint').textContent = content.papers.length + ' papers ready. Print on long bond paper (8.5 × 13 in), margins none, scale 100%.';
     setTimeout(() => w.print(), 600);
   }

@@ -2168,6 +2168,21 @@ fs.mkdirSync(SHOTS, { recursive: true });
     ok(look.each && look.page2.includes('Rosa Lim') && look.katex > 0 && look.lines === 3 && /\(6 pts\)/.test(look.page2), 'question pages: name and code on each page, math drawn, an answer line per blank with its points');
     ok(!/inductor|RL circuit/.test(look.cover) && look.cover.includes('Do not turn this page'), 'the cover page shows no question, only "Do not turn this page until your teacher says to start"');
     ok(look.two.n === look.pages + 1 && /left blank/.test(look.two.back) && !/inductor|RL circuit/.test(look.two.back), 'printing on both sides: the back of the cover is left blank, the questions start on the next sheet');
+    // a big picture that has not loaded yet when the pages are measured must not push the answer lines over the footer
+    const fits = await ana.evaluate(async (id) => {
+      const c = await (await fetch('/api/teacher/exams/' + id + '/papers/content')).json();
+      const cv = document.createElement('canvas'); cv.width = 900; cv.height = 700; cv.getContext('2d').fillRect(0, 0, 900, 700);
+      const src = cv.toDataURL('image/png');
+      Object.values(c.questions).forEach((q) => { q.image = { src, w: 900, h: 700 }; });
+      c.exam.workSpace = 'quarter';
+      const host = document.createElement('div'); host.style.cssText = 'position:absolute;left:-20000px;top:0'; document.body.appendChild(host);
+      const pgs = EWPaper.layout(c, c.papers[0], host); pgs.forEach((p) => host.appendChild(p));
+      await Promise.all(Array.from(host.querySelectorAll('img')).map((im) => im.decode().catch(() => {})));
+      const over = pgs.slice(1).map((p) => { const bd = p.querySelector('.pp-bd'), f = p.querySelector('.pp-pf'); return bd && bd.lastElementChild ? bd.lastElementChild.getBoundingClientRect().bottom - f.getBoundingClientRect().top : -1; });
+      host.remove();
+      return { pages: pgs.length, worst: Math.max(...over) };
+    }, anaX);
+    ok(fits.worst <= 0, 'paper pages with large pictures: nothing runs over the page footer (' + fits.pages + ' pages, closest ' + Math.round(fits.worst) + ' px)');
     await ana.evaluate(() => document.getElementById('paperLook').remove());
 
     // key-in station: code → name → (no camera here) → answers → submit

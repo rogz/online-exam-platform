@@ -234,6 +234,8 @@ For departmental exams (several sections of one course, 200+ students): one teac
   *Download all papers* gives a zip with one PDF per student named `Name - CODE.pdf` (`public/assets/paper.js` draws
   the pages in the browser: page → picture → PDF, no server work); also *Print all*, the **class list with codes**
   (print or CSV), one PDF per student and *New paper* (not after keying in).
+  Question pictures are loaded and their sizes noted before the pages are laid out (each `<img>` gets its width and
+  height), so a picture still loading can't make a problem and its answer lines run over the page footer (fixed Dec 2026).
 - **The paper** is **long bond paper, 8.5 × 13 in**. Page 1 is a cover with only the name, ID number, course, code,
   instructions, the score box, a receipt line and *Do not turn this page until your teacher says to start*: no
   question shows on it. The questions start on page 2; every page has the name, ID and code at the top and

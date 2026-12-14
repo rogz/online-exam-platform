@@ -42,7 +42,9 @@ function createApp() {
   app.post('/api/paymongo/webhook', express.raw({ type: '*/*', limit: '256kb' }), async (req, res) => {
     const paymongo = require('./src/paymongo');
     const raw = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : '';
-    if (!paymongo.verifySignature(req.get('Paymongo-Signature'), raw)) return res.status(401).json({ ok: false });
+    let good = false;
+    try { good = await paymongo.verifySignature(req.get('Paymongo-Signature'), raw); } catch (e) { return res.status(500).json({ ok: false }); }
+    if (!good) return res.status(401).json({ ok: false });
     let ev = {};
     try { ev = JSON.parse(raw); } catch (e) { /* ignored below */ }
     const a = ev && ev.data && ev.data.attributes;

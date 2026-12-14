@@ -551,7 +551,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
   ['PAYPAL_CLIENT_ID', 'PAYPAL_CLIENT_SECRET', 'PAYPAL_ENV', 'PAYPAL_API_BASE'].forEach((k) => delete process.env[k]);
 
   // ── PayMongo checkout (against a pretend PayMongo server) ──
-  const sessions = {};
+  const sessions = {}, hooks = [];
   const pm = http.createServer((rq, rs) => {
     let body = ''; rq.on('data', (c) => { body += c; }); rq.on('end', () => {
       const send = (code, j) => { rs.writeHead(code, { 'Content-Type': 'application/json' }); rs.end(JSON.stringify(j)); };
@@ -563,18 +563,32 @@ fs.mkdirSync(SHOTS, { recursive: true });
         sessions[id] = { ...at, paid: false };
         return send(200, { data: { id, attributes: { checkout_url: 'http://localhost:' + pm.address().port + '/pay/' + id } } });
       }
+      if (rq.url === '/v1/webhooks' && rq.method === 'GET') return send(200, { data: hooks });
+      if (rq.url === '/v1/webhooks' && rq.method === 'POST') {
+        const at = JSON.parse(body).data.attributes;
+        if (hooks.some((h) => h.attributes.url === at.url)) return send(400, { errors: [{ detail: 'url already exists' }] });
+        hooks.push({ id: 'hook_' + (hooks.length + 1), attributes: { ...at, status: 'enabled', secret_key: 'whsk_fake' } });
+        return send(200, { data: hooks[hooks.length - 1] });
+      }
       const m = rq.url.match(/^\/v1\/checkout_sessions\/(cs_\w+)$/); const c = m && sessions[m[1]];
       if (!c) return send(404, { errors: [{ detail: 'not found' }] });
       const amt = c.paidAmount || c.line_items[0].amount;
       return send(200, { data: { id: m[1], attributes: { payments: c.paid ? [{ id: 'pay_' + m[1], attributes: { status: 'paid', amount: amt, currency: 'PHP', source: { type: 'gcash' } } }] : [] } } });
     });
   }).listen(0);
-  Object.assign(process.env, { PAYMONGO_SECRET_KEY: 'sk_test_fake', PAYMONGO_WEBHOOK_SECRET: 'whsk_fake', PAYMONGO_API_BASE: 'http://localhost:' + pm.address().port });
+  Object.assign(process.env, { PAYMONGO_SECRET_KEY: 'sk_test_fake', PAYMONGO_API_BASE: 'http://localhost:' + pm.address().port });
   const credOf = async () => (await dbOne(`SELECT credits FROM users WHERE email = 'pedro@school.edu'`)).credits;
   ok(!(await tapi('/api/teacher/paymongo/checkout', { credits: 30 })).ok, 'PayMongo checkout is refused while the admin has not turned it on');
   await admin.goto(BASE + '/admin#settings'); await admin.reload(); await admin.waitForSelector('#sPmOn');
   await admin.waitForSelector('#sPmStatus:has-text("PayMongo is connected")');
-  ok(await admin.isVisible('#sPmStatus:has-text("test mode")') && await admin.isVisible('#sPmStatus:has-text("/api/paymongo/webhook")'), 'admin sees PayMongo connected (test mode) and the webhook address');
+  ok(await admin.isVisible('#sPmStatus:has-text("test mode")') && await admin.isVisible('#sPmHook'), 'admin sees PayMongo connected (test mode) and the button to connect payment notifications');
+  await admin.click('#sPmHook');
+  ok(await toastSays(admin, 'Payment notifications are on'), 'admin connects payment notifications (PayMongo webhook made from the site)');
+  await admin.waitForSelector('#sPmStatus:has-text("Payment notifications are on")');
+  ok(hooks.length === 1 && /\/api\/paymongo\/webhook$/.test(hooks[0].attributes.url) && hooks[0].attributes.events[0] === 'checkout_session.payment.paid' && !(await admin.isVisible('#sPmHook')),
+    'the webhook points at /api/paymongo/webhook for paid checkouts');
+  const hookAgain = await admin.evaluate(async () => (await (await fetch('/api/admin/paymongo/webhook', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: '{}' })).json()));
+  ok(hookAgain.ok && hookAgain.created === false && hooks.length === 1, 'connecting again reuses the same PayMongo webhook');
   await admin.fill('#sPmMethods', 'gcash, venmo'); await admin.check('#sPmOn'); await admin.click('#sSave');
   ok(await toastSays(admin, 'PayMongo methods'), 'an unknown PayMongo method name is refused');
   await admin.fill('#sPmMethods', 'gcash, maya, card, qrph'); await admin.fill('#sBizEmail', 'hello@example.com'); await admin.fill('#sBizAddr', 'Quezon City, Philippines');
@@ -610,7 +624,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
   const held3 = await dbOne(`SELECT status FROM credit_requests WHERE reference = $1`, ['pay_' + id3]);
   ok(c3.held === 1 && held3 && held3.status === 'pending' && await credOf() === pmBefore + 40, 'a PayMongo amount that does not match is held for the admin');
   pm.close();
-  ['PAYMONGO_SECRET_KEY', 'PAYMONGO_WEBHOOK_SECRET', 'PAYMONGO_API_BASE'].forEach((k) => delete process.env[k]);
+  ['PAYMONGO_SECRET_KEY', 'PAYMONGO_API_BASE'].forEach((k) => delete process.env[k]);
 
   // ── Policy pages (asked for by payment providers) ──
   const pol = await student.evaluate(async () => Promise.all(['/about', '/pricing', '/terms', '/privacy', '/refunds'].map(async (u) => { const r = await fetch(u); return r.status + ' ' + (await r.text()); })));

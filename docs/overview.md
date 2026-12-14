@@ -374,8 +374,11 @@ For departmental exams (several sections of one course, 200+ students): one teac
   (PayPal.me link, or automatic PayPal checkout with API keys), GCash/other, QR codes instead of account numbers,
   receipt pictures. When off, teachers see **Request an access code**, approved in Admin → Credit requests.
 - **PayMongo checkout** (owner applied Dec 2026; `src/paymongo.js`, `src/payments.js`): GCash, Maya, cards, QR Ph
-  (`paymongoMethods` setting). Needs `PAYMONGO_SECRET_KEY` (sk_test_/sk_live_) and `PAYMONGO_WEBHOOK_SECRET` in the
-  server's `.env`, and the Site settings switch "PayMongo". The teacher is sent to PayMongo's checkout page; one
+  (`paymongoMethods` setting). Needs `PAYMONGO_SECRET_KEY` (sk_test_/sk_live_) in the server's `.env` and the Site
+  settings switch "PayMongo". PayMongo's dashboard has no webhook page, so Site settings has **Connect payment
+  notifications** (POST `/api/admin/paymongo/webhook`): it makes or reuses the webhook through PayMongo's API and keeps
+  its signing secret in the settings table (`paymongoWebhook_test` / `_live`, not in DEFAULTS, cached in memory);
+  `PAYMONGO_WEBHOOK_SECRET` in `.env` overrides it. The teacher is sent to PayMongo's checkout page; one
   `paymongo_checkouts` row per checkout (open → paid / held). Credits are added when the teacher comes back
   (`/teacher?paid=1#account` → POST `/api/teacher/paymongo/confirm`) or by the signed webhook
   `POST /api/paymongo/webhook` (event `checkout_session.payment.paid`, mounted before the API's same-site check),

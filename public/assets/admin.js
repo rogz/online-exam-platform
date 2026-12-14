@@ -341,10 +341,17 @@
       if (pm) {
         pm.className = 'note small ' + (x.paymongo && x.paymongo.webhook ? 'ok' : x.paymongo ? 'warn' : 'info');
         pm.innerHTML = !x.paymongo
-          ? 'Not connected yet. Add <code>PAYMONGO_SECRET_KEY</code> and <code>PAYMONGO_WEBHOOK_SECRET</code> to the server\'s <code>.env</code> file (see the README, "PayMongo").'
+          ? 'Not connected yet. Add <code>PAYMONGO_SECRET_KEY</code> to the server\'s <code>.env</code> file (see the README, "PayMongo").'
           : '✓ <b>PayMongo is connected</b>' + (x.paymongo.test ? ' in <b>test mode</b> (no real money)' : '') + '.' +
-            (x.paymongo.webhook ? '' : ' <b>Webhook secret missing:</b> credits are still added when teachers come back to the site, but add <code>PAYMONGO_WEBHOOK_SECRET</code> so payments are never missed.') +
-            '<br>Webhook address for PayMongo: <code>' + esc(x.webhookUrl) + '</code> (event <code>checkout_session.payment.paid</code>).';
+            (x.paymongo.webhook ? ' ✓ Payment notifications are on: credits are added even if a teacher closes the page after paying.'
+              : '<br><b>One more step:</b> turn on payment notifications, so credits are added even if a teacher closes the page after paying.' +
+                ' <button type="button" class="btn small primary" id="sPmHook">Connect payment notifications</button>');
+        const hb = $('#sPmHook');
+        if (hb) hb.onclick = async () => {
+          hb.disabled = true; hb.textContent = 'Connecting…';
+          try { await api('/admin/paymongo/webhook', {}); toast('Payment notifications are on'); settings(); }
+          catch (e) { toast(e.message, true); hb.disabled = false; hb.textContent = 'Connect payment notifications'; }
+        };
       }
       const n = $('#sPpStatus'); if (!n) return;
       n.className = 'note small ' + (x.paypalCheckout ? 'ok' : 'info');

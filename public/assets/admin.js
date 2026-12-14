@@ -104,7 +104,7 @@
   }
 
   const money = (n, cur) => { try { return new Intl.NumberFormat('en-PH', { style: 'currency', currency: cur || 'PHP' }).format(n); } catch (e) { return (cur || '') + ' ' + n; } };
-  const methodName = (m) => ({ bank: 'Bank transfer', paypal: 'PayPal', other: 'GCash / other' })[m] || m || '';
+  const methodName = (m) => ({ bank: 'Bank transfer', paypal: 'PayPal', paymongo: 'PayMongo', other: 'GCash / other' })[m] || m || '';
 
   async function requests() {
     const r = await api('/admin/requests');
@@ -269,6 +269,10 @@
       <h3 class="settings-h">Payment methods</h3>
       <label class="check" style="margin-bottom:8px"><input type="checkbox" id="sPayOn"${s.paymentsEnabled ? ' checked' : ''}> <b>Show payment options to teachers</b> (Buy credits)</label>
       <div class="hint" style="margin:-4px 0 10px">When off, teachers see <b>Request an access code</b> instead, and you approve their requests in Credit requests.</div>
+      <div class="paymethod"><label class="check"><input type="checkbox" id="sPmOn"${s.paymongoEnabled ? ' checked' : ''}> <b>PayMongo: GCash, Maya, cards, QR Ph</b> <span class="muted small">(credits are added automatically)</span></label>
+        <div id="sPmStatus" class="note small info">Checking…</div>
+        <div class="field"><label for="sPmMethods">Ways to pay on PayMongo's page</label><input type="text" id="sPmMethods" value="${esc(s.paymongoMethods)}">
+          <div class="hint">Separated by commas: <code>gcash, paymaya, card, qrph</code> (also <code>grab_pay</code>, <code>shopee_pay</code>, <code>billease</code>, <code>dob</code>). Use only the ones PayMongo turned on for your account. Prices must be in <b>PHP</b>.</div></div></div>
       <div class="paymethod"><label class="check"><input type="checkbox" id="sBankOn"${s.bankEnabled ? ' checked' : ''}> <b>Bank transfer</b></label>
         <div class="field"><label for="sBank">Bank details shown to teachers</label><textarea id="sBank" rows="4">${esc(s.bankDetails)}</textarea><div class="hint">Bank name, account name, account number. <b>To hide your account number</b>, leave this blank and upload a QR code instead.</div></div>
         ${qrField('bank', s.bankQr)}</div>
@@ -279,6 +283,14 @@
         <div class="field"><label for="sPay">Instructions shown to teachers</label><textarea id="sPay" rows="3">${esc(s.paymentInstructions)}</textarea>
           <div class="hint">To hide your GCash number, remove it from this text and upload your GCash QR code instead.</div></div>
         ${qrField('other', s.otherQr)}</div>
+      <h3 class="settings-h">Business details and policies</h3>
+      <div class="hint" style="margin:-4px 0 10px">Shown on the public pages <a href="/about" target="_blank">About</a>, <a href="/pricing" target="_blank">Pricing</a>, <a href="/terms" target="_blank">Terms</a>, <a href="/privacy" target="_blank">Privacy</a> and <a href="/refunds" target="_blank">Refunds</a> (linked at the bottom of the sign-in page). Payment providers like PayMongo ask for these pages.</div>
+      <div class="grid2"><div class="field"><label for="sBizName">Business name</label><input type="text" id="sBizName" value="${esc(s.businessName)}"></div>
+        <div class="field"><label for="sBizEmail">Business email</label><input type="email" id="sBizEmail" value="${esc(s.businessEmail)}" placeholder="e.g. support@yourdomain.com"></div></div>
+      <div class="grid2"><div class="field"><label for="sBizAddr">Business address</label><input type="text" id="sBizAddr" value="${esc(s.businessAddress)}" placeholder="City, Province, Philippines"></div>
+        <div class="field"><label for="sBizPhone">Phone <span class="muted">(optional)</span></label><input type="text" id="sBizPhone" value="${esc(s.businessPhone)}"></div></div>
+      <div class="field"><label for="sRefundDays">Refund window for unused credits (days)</label><input type="number" id="sRefundDays" min="0" max="365" value="${esc(s.refundDays)}" style="max-width:120px">
+        <div class="hint">Teachers can ask for their money back for credits they have not used, within this many days of buying them.</div></div>
       <h3 class="settings-h">Email (forgot password)</h3>
       <div class="paymethod"><div id="sEmailStatus" class="note small info">Checking…</div>
         <button type="button" class="btn small" id="sTestEmail" style="margin-top:8px">Send me a test email</button></div>
@@ -325,6 +337,15 @@
       if (e) { e.className = 'note small ' + (x.email ? 'ok' : 'info'); e.innerHTML = x.email
         ? '✓ <b>Email is on.</b> "Forgot your password?" on the sign-in page sends a reset link.'
         : 'Email is off: "Forgot your password?" tells people to ask you. To turn it on, add the SMTP settings to the server (see the README, "Email").'; }
+      const pm = $('#sPmStatus');
+      if (pm) {
+        pm.className = 'note small ' + (x.paymongo && x.paymongo.webhook ? 'ok' : x.paymongo ? 'warn' : 'info');
+        pm.innerHTML = !x.paymongo
+          ? 'Not connected yet. Add <code>PAYMONGO_SECRET_KEY</code> and <code>PAYMONGO_WEBHOOK_SECRET</code> to the server\'s <code>.env</code> file (see the README, "PayMongo").'
+          : '✓ <b>PayMongo is connected</b>' + (x.paymongo.test ? ' in <b>test mode</b> (no real money)' : '') + '.' +
+            (x.paymongo.webhook ? '' : ' <b>Webhook secret missing:</b> credits are still added when teachers come back to the site, but add <code>PAYMONGO_WEBHOOK_SECRET</code> so payments are never missed.') +
+            '<br>Webhook address for PayMongo: <code>' + esc(x.webhookUrl) + '</code> (event <code>checkout_session.payment.paid</code>).';
+      }
       const n = $('#sPpStatus'); if (!n) return;
       n.className = 'note small ' + (x.paypalCheckout ? 'ok' : 'info');
       n.innerHTML = x.paypalCheckout
@@ -334,9 +355,10 @@
     $('#sSave').onclick = async () => {
       await api('/admin/settings', { siteName: $('#sName').value, timeZone: $('#sTz').value, teacherSignup: $('#sTeachMode').value !== 'closed', teacherApproval: $('#sTeachMode').value === 'approval', studentSignup: $('#sStud').checked, signupCredits: $('#sWelcome').value,
         paymentsEnabled: $('#sPayOn').checked, creditPackages: $('#sPack').value, currency: $('#sCur').value, bankEnabled: $('#sBankOn').checked, bankDetails: $('#sBank').value,
+        paymongoEnabled: $('#sPmOn').checked, paymongoMethods: $('#sPmMethods').value,
+        businessName: $('#sBizName').value, businessEmail: $('#sBizEmail').value, businessAddress: $('#sBizAddr').value, businessPhone: $('#sBizPhone').value, refundDays: $('#sRefundDays').value,
         paypalEnabled: $('#sPpOn').checked, paypalLink: $('#sPpLink').value, otherEnabled: $('#sOtherOn').checked,
-        paymentInstructions: $('#sPay').value, supportContact: $('#sSupport').value, dbLimitMb: $('#sDbLimit').value, updatesPaused: $('#sPause').checked, sebStrict: $('#sSebStrict').checked });
-      toast('Settings saved');
+        paymentInstructions: $('#sPay').value, supportContact: $('#sSupport').value, dbLimitMb: $('#sDbLimit').value, updatesPaused: $('#sPause').checked, sebStrict: $('#sSebStrict').checked }).then(() => toast('Settings saved'), (e) => toast(e.message, true));
     };
   }
 

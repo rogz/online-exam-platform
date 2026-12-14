@@ -373,12 +373,25 @@ For departmental exams (several sections of one course, 200+ students): one teac
 - Site settings switch "Show payment options to teachers" (off). When on: credit packages, bank transfer, PayPal
   (PayPal.me link, or automatic PayPal checkout with API keys), GCash/other, QR codes instead of account numbers,
   receipt pictures. When off, teachers see **Request an access code**, approved in Admin → Credit requests.
+- **PayMongo checkout** (owner applied Dec 2026; `src/paymongo.js`, `src/payments.js`): GCash, Maya, cards, QR Ph
+  (`paymongoMethods` setting). Needs `PAYMONGO_SECRET_KEY` (sk_test_/sk_live_) and `PAYMONGO_WEBHOOK_SECRET` in the
+  server's `.env`, and the Site settings switch "PayMongo". The teacher is sent to PayMongo's checkout page; one
+  `paymongo_checkouts` row per checkout (open → paid / held). Credits are added when the teacher comes back
+  (`/teacher?paid=1#account` → POST `/api/teacher/paymongo/confirm`) or by the signed webhook
+  `POST /api/paymongo/webhook` (event `checkout_session.payment.paid`, mounted before the API's same-site check),
+  whichever comes first; both ask PayMongo for the checkout itself. Paid amount ≠ the checkout's amount → a pending
+  credit request for the admin. Prices must be in PHP, min ₱20. Admin Site settings shows the webhook address.
+- **Policy pages** (PayMongo's requirements): `/about` (nature of business, products), `/pricing` (packages in PHP,
+  free accounts), `/terms`, `/privacy` (Data Privacy Act RA 10173, 30-day snapshot/clip retention), `/refunds`
+  (unused credits refundable within `refundDays`, no returns, cancellation, **no recurring payments** clause).
+  Built in `src/policies.js` from cached settings incl. `businessName/Email/Address/Phone`; linked in the sign-in
+  page footer and the Buy credits panel. The text is a plain-language draft for the owner to review.
 
 ## How it's built
 - Node 22, Express 5, `pg`; PGlite for local runs/tests. No front-end build step: plain HTML/CSS/JS in `public/`
   (`assets/common.js` has `App.api`, dialogs, toasts, top bar).
 - Main files: `server.js`, `src/db.js`, `src/schema.sql`, `src/auth.js`, `src/settings.js` (cached in memory),
-  `src/exam-core.js` (exam options, grading, random sets, devices), `src/mailer.js`, `src/paypal.js`,
+  `src/exam-core.js` (exam options, grading, random sets, devices), `src/mailer.js`, `src/paypal.js`, `src/paymongo.js`, `src/policies.js`,
   `src/routes/{auth,admin,teacher,student,attempt}.js`, `public/exam/{app,camera}.js`, `public/exam/preview.*`.
 - Exam options live in the exam's `options` JSON (`examOptions()` in `exam-core.js` sanitizes them): reconnect,
   focus grace, tab/window warnings, camera grace/warnings, phone/head detection, snapshots, type picks, etc.

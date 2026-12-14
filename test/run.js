@@ -550,6 +550,74 @@ fs.mkdirSync(SHOTS, { recursive: true });
   pp.close();
   ['PAYPAL_CLIENT_ID', 'PAYPAL_CLIENT_SECRET', 'PAYPAL_ENV', 'PAYPAL_API_BASE'].forEach((k) => delete process.env[k]);
 
+  // ── PayMongo checkout (against a pretend PayMongo server) ──
+  const sessions = {};
+  const pm = http.createServer((rq, rs) => {
+    let body = ''; rq.on('data', (c) => { body += c; }); rq.on('end', () => {
+      const send = (code, j) => { rs.writeHead(code, { 'Content-Type': 'application/json' }); rs.end(JSON.stringify(j)); };
+      const pay = rq.url.match(/^\/pay\/(cs_\w+)$/);
+      if (pay && sessions[pay[1]]) { sessions[pay[1]].paid = true; rs.writeHead(302, { Location: sessions[pay[1]].success_url }); return rs.end(); }
+      if (rq.headers.authorization !== 'Basic ' + Buffer.from('sk_test_fake:').toString('base64')) return send(401, { errors: [{ detail: 'bad key' }] });
+      if (rq.url === '/v1/checkout_sessions' && rq.method === 'POST') {
+        const at = JSON.parse(body).data.attributes; const id = 'cs_test' + (Object.keys(sessions).length + 1) + 'abcdef';
+        sessions[id] = { ...at, paid: false };
+        return send(200, { data: { id, attributes: { checkout_url: 'http://localhost:' + pm.address().port + '/pay/' + id } } });
+      }
+      const m = rq.url.match(/^\/v1\/checkout_sessions\/(cs_\w+)$/); const c = m && sessions[m[1]];
+      if (!c) return send(404, { errors: [{ detail: 'not found' }] });
+      const amt = c.paidAmount || c.line_items[0].amount;
+      return send(200, { data: { id: m[1], attributes: { payments: c.paid ? [{ id: 'pay_' + m[1], attributes: { status: 'paid', amount: amt, currency: 'PHP', source: { type: 'gcash' } } }] : [] } } });
+    });
+  }).listen(0);
+  Object.assign(process.env, { PAYMONGO_SECRET_KEY: 'sk_test_fake', PAYMONGO_WEBHOOK_SECRET: 'whsk_fake', PAYMONGO_API_BASE: 'http://localhost:' + pm.address().port });
+  const credOf = async () => (await dbOne(`SELECT credits FROM users WHERE email = 'pedro@school.edu'`)).credits;
+  ok(!(await tapi('/api/teacher/paymongo/checkout', { credits: 30 })).ok, 'PayMongo checkout is refused while the admin has not turned it on');
+  await admin.goto(BASE + '/admin#settings'); await admin.reload(); await admin.waitForSelector('#sPmOn');
+  await admin.waitForSelector('#sPmStatus:has-text("PayMongo is connected")');
+  ok(await admin.isVisible('#sPmStatus:has-text("test mode")') && await admin.isVisible('#sPmStatus:has-text("/api/paymongo/webhook")'), 'admin sees PayMongo connected (test mode) and the webhook address');
+  await admin.fill('#sPmMethods', 'gcash, venmo'); await admin.check('#sPmOn'); await admin.click('#sSave');
+  ok(await toastSays(admin, 'PayMongo methods'), 'an unknown PayMongo method name is refused');
+  await admin.fill('#sPmMethods', 'gcash, maya, card, qrph'); await admin.fill('#sBizEmail', 'hello@example.com'); await admin.fill('#sBizAddr', 'Quezon City, Philippines');
+  await admin.click('#sSave'); await toastSays(admin, 'Settings saved');
+  await t2.goto(BASE + '/teacher#classes'); await t2.goto(BASE + '/teacher#account'); await t2.reload(); await t2.waitForSelector('.methods');
+  await t2.click('label.pack:has(input[value="30"])');
+  await t2.click('.method:has-text("GCash, Maya or card")');
+  ok(await t2.isVisible('#pmPay:has-text("₱250")') && await t2.isVisible('#payBox >> text=Test mode'), 'teacher sees the PayMongo pay button for ₱250 (test mode)');
+  const pmBefore = await credOf();
+  await t2.click('#pmPay');
+  ok(await toastSays(t2, '30 credits added'), 'after paying on PayMongo the teacher comes back and 30 credits are added');
+  ok(await credOf() === pmBefore + 30 && !/paid=1/.test(t2.url()), 'credits are in the account and the address is cleaned up');
+  const first = Object.values(sessions)[0];
+  ok(first.line_items[0].amount === 25000 && first.payment_method_types.join(',') === 'gcash,paymaya,card,qrph' && /\/teacher\?paid=1#account$/.test(first.success_url),
+    'PayMongo was asked for ₱250.00 with GCash, Maya, card and QR Ph');
+  const again = await tapi('/api/teacher/paymongo/confirm', {});
+  ok(again.ok && again.added === 0 && await credOf() === pmBefore + 30, 'confirming again adds nothing more');
+  // the webhook adds the credits when the teacher never comes back
+  const co2 = await tapi('/api/teacher/paymongo/checkout', { credits: 10 });
+  const id2 = Object.keys(sessions)[1]; sessions[id2].paid = true;
+  const hook = async (id, secret) => {
+    const raw = JSON.stringify({ data: { attributes: { type: 'checkout_session.payment.paid', data: { id } } } });
+    const t = Math.floor(Date.now() / 1000); const sig = require('crypto').createHmac('sha256', secret).update(t + '.' + raw).digest('hex');
+    return (await fetch(BASE + '/api/paymongo/webhook', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Paymongo-Signature': 't=' + t + ',te=' + sig + ',li=' }, body: raw })).status;
+  };
+  ok(co2.ok && await hook(id2, 'whsk_wrong') === 401 && await credOf() === pmBefore + 30, 'a webhook with a wrong signature is refused');
+  ok(await hook(id2, 'whsk_fake') === 200 && await credOf() === pmBefore + 40, 'the signed PayMongo webhook adds the credits');
+  ok(await hook(id2, 'whsk_fake') === 200 && await credOf() === pmBefore + 40, 'the same webhook sent twice adds nothing more');
+  // an amount that does not match is held for the admin
+  await tapi('/api/teacher/paymongo/checkout', { credits: 10 });
+  const id3 = Object.keys(sessions)[2]; Object.assign(sessions[id3], { paid: true, paidAmount: 100 });
+  const c3 = await tapi('/api/teacher/paymongo/confirm', {});
+  const held3 = await dbOne(`SELECT status FROM credit_requests WHERE reference = $1`, ['pay_' + id3]);
+  ok(c3.held === 1 && held3 && held3.status === 'pending' && await credOf() === pmBefore + 40, 'a PayMongo amount that does not match is held for the admin');
+  pm.close();
+  ['PAYMONGO_SECRET_KEY', 'PAYMONGO_WEBHOOK_SECRET', 'PAYMONGO_API_BASE'].forEach((k) => delete process.env[k]);
+
+  // ── Policy pages (asked for by payment providers) ──
+  const pol = await student.evaluate(async () => Promise.all(['/about', '/pricing', '/terms', '/privacy', '/refunds'].map(async (u) => { const r = await fetch(u); return r.status + ' ' + (await r.text()); })));
+  ok(pol.every((x) => x.startsWith('200 ')) && pol[1].includes('₱250') && pol[1].includes('Free') && pol[4].includes('recurring payments') && pol[3].includes('10173') && pol[0].includes('hello@example.com'),
+    'About, Pricing (in PHP), Terms, Privacy and Refunds pages are public');
+  await student.goto(BASE + '/pricing'); await shot(student, '14b-pricing');
+
   // ── Random sets: students don't see the bank size ──
   const randExam = await teacher.evaluate(async () => {
     const post = async (u, b) => (await fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify(b) })).json();

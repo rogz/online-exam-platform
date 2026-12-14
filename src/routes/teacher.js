@@ -6,6 +6,8 @@ const snapshots = require('../snapshots');
 const core = require('../exam-core');
 const { getSettings, parsePackages } = require('../settings');
 const paypal = require('../paypal');
+const paymongo = require('../paymongo');
+const { finishPaymongo } = require('../payments');
 const { fail, str, int, bool, isUuid, randomCode, toCsv, parseCsv } = require('../util');
 const { redeemCode, grantWith } = require('./codes');
 
@@ -34,6 +36,7 @@ function paymentMethods(s) {
   if (!s.paymentsEnabled) return [];
   const pp = paypal.config();
   const m = [];
+  if (s.paymongoEnabled && paymongo.config()) m.push({ id: 'paymongo', label: 'GCash, Maya or card', test: paymongo.config().test });
   if (s.bankEnabled) m.push({ id: 'bank', label: 'Bank transfer', details: shownText(s.bankDetails), qr: s.bankQr || null });
   if (s.paypalEnabled && (pp || s.paypalLink)) {
     m.push({ id: 'paypal', label: 'PayPal', link: s.paypalLink || '', checkout: pp ? { clientId: pp.clientId, sandbox: pp.sandbox } : null });
@@ -145,6 +148,41 @@ router.post('/paypal/capture', async (req, res) => {
   });
   if (added === 0) throw fail(409, 'CHECK_NEEDED', 'Payment received, but the amount did not match the package. The administrator will check it and add your credits.');
   res.json({ ok: true, credits, already: added === null, user: auth.publicUser(await auth.userById(req.user.id)) });
+});
+
+// PayMongo checkout: the teacher pays on PayMongo's page (GCash, Maya, card …), comes back, and the credits are added.
+// The webhook (server.js) adds them too, in case the teacher closes the page before coming back.
+router.post('/paymongo/checkout', async (req, res) => {
+  const s = await getSettings();
+  if (!s.paymentsEnabled || !s.paymongoEnabled || !paymongo.config()) throw fail(400, 'PAYMONGO_OFF', 'Online payment is not available on this site.');
+  if (String(s.currency).toUpperCase() !== 'PHP') throw fail(400, 'PAYMONGO_OFF', 'Online payment works with prices in PHP only. The administrator needs to set the currency to PHP.');
+  const pack = parsePackages(s.creditPackages).find((p) => p.credits === Number(req.body && req.body.credits));
+  if (!pack) throw fail(400, 'BAD_INPUT', 'Choose one of the credit packages.');
+  if (pack.price < 20) throw fail(400, 'BAD_INPUT', 'PayMongo payments must be at least 20 PHP.');
+  const base = req.protocol + '://' + req.get('host');
+  const reference = 'EW-' + randomCode(8);
+  const c = await paymongo.createCheckout({
+    credits: pack.credits, price: pack.price, siteName: s.siteName, reference,
+    methods: String(s.paymongoMethods || 'gcash, paymaya, card').split(/[\s,]+/).filter(Boolean),
+    successUrl: base + '/teacher?paid=1#account', cancelUrl: base + '/teacher#account',
+    name: req.user.name, email: req.user.email,
+  });
+  await db.query('INSERT INTO paymongo_checkouts (id, teacher_id, credits, amount, currency) VALUES ($1, $2, $3, $4, $5)',
+    [c.id, req.user.id, pack.credits, pack.price, 'PHP']);
+  res.json({ ok: true, url: c.url });
+});
+
+/** After returning from PayMongo: finish this teacher's open checkouts of the last two days. */
+router.post('/paymongo/confirm', async (req, res) => {
+  const open = await db.many(`SELECT id FROM paymongo_checkouts WHERE teacher_id = $1 AND status = 'open' AND created_at > now() - interval '2 days'
+    ORDER BY created_at DESC LIMIT 5`, [req.user.id]);
+  let added = 0, held = 0, waiting = 0;
+  for (const o of open) {
+    const r = await finishPaymongo(o.id);
+    if (!r) continue;
+    if (r.state === 'paid') added += r.credits; else if (r.state === 'held') held++; else waiting++;
+  }
+  res.json({ ok: true, added, held, waiting, user: auth.publicUser(await auth.userById(req.user.id)) });
 });
 
 // ───────── Overview (the teacher's home page) ─────────

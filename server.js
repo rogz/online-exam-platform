@@ -37,6 +37,22 @@ function createApp() {
     } catch (e) { next(e); }
   });
 
+  // PayMongo tells the site about paid checkouts here (signed with the webhook secret; read as raw bytes to check the signature).
+  // It always gets a quick 200 for a good signature, so PayMongo doesn't retry for days; the payment itself is checked with PayMongo.
+  app.post('/api/paymongo/webhook', express.raw({ type: '*/*', limit: '256kb' }), async (req, res) => {
+    const paymongo = require('./src/paymongo');
+    const raw = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : '';
+    if (!paymongo.verifySignature(req.get('Paymongo-Signature'), raw)) return res.status(401).json({ ok: false });
+    let ev = {};
+    try { ev = JSON.parse(raw); } catch (e) { /* ignored below */ }
+    const a = ev && ev.data && ev.data.attributes;
+    const id = a && a.type === 'checkout_session.payment.paid' && a.data && a.data.id;
+    if (id && /^cs_[A-Za-z0-9]{6,64}$/.test(id)) {
+      try { await require('./src/payments').finishPaymongo(id); } catch (e) { console.error('PayMongo webhook', id, e.message); return res.status(500).json({ ok: false }); }
+    }
+    res.json({ ok: true });
+  });
+
   // API
   const api = express.Router();
   api.use(auth.loadUser);
@@ -115,6 +131,7 @@ function createApp() {
   app.get('/manual', page('manual/index.html'));
   app.get('/offline', page('offline.html'));
   app.get('/collect', page('collect.html'));
+  require('./src/policies').mount(app); // /about, /pricing, /terms, /privacy, /refunds
   // no-cache: browsers keep a copy but check for a newer one each time, so updates show up at once
   app.use(express.static(pub, { index: false, setHeaders: (res) => res.set('Cache-Control', 'no-cache') }));
 

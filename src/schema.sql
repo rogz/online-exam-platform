@@ -419,3 +419,16 @@ CREATE TABLE IF NOT EXISTS storage_log (
 -- what the exam's question setup was when a paper (or set) was dealt, to tell the teacher when the papers are out of date
 ALTER TABLE papers ADD COLUMN IF NOT EXISTS deal_fp text;
 ALTER TABLE paper_sets ADD COLUMN IF NOT EXISTS deal_fp text;
+-- PayMongo checkouts (GCash, Maya, cards): one row per "Pay" click; paid ones add the credits once (status open → paid)
+CREATE TABLE IF NOT EXISTS paymongo_checkouts (
+  id          text PRIMARY KEY,            -- PayMongo's checkout id (cs_…)
+  teacher_id  uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  credits     integer NOT NULL,
+  amount      numeric(12,2) NOT NULL,
+  currency    text NOT NULL DEFAULT 'PHP',
+  status      text NOT NULL DEFAULT 'open', -- open | paid | held (paid, but the amount did not match: the admin checks it)
+  payment_id  text,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  paid_at     timestamptz
+);
+CREATE INDEX IF NOT EXISTS paymongo_checkouts_teacher ON paymongo_checkouts (teacher_id, created_at);

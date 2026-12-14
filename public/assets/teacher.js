@@ -1470,7 +1470,7 @@
 
   // ───────── Account ─────────
   const money = (n, cur) => { try { return new Intl.NumberFormat('en-PH', { style: 'currency', currency: cur || 'PHP' }).format(n); } catch (e) { return (cur || '') + ' ' + n; } };
-  const methodName = (m) => ({ bank: 'Bank transfer', paypal: 'PayPal', other: 'GCash / other' })[m] || '';
+  const methodName = (m) => ({ bank: 'Bank transfer', paypal: 'PayPal', paymongo: 'PayMongo (GCash, Maya or card)', other: 'GCash / other' })[m] || '';
   let paypalSdk = null;
   /** Loads PayPal's checkout script once. */
   function loadPayPal(clientId, currency) {
@@ -1483,6 +1483,18 @@
       document.head.appendChild(sc);
     });
     return paypalSdk;
+  }
+
+  /** Back from PayMongo's page: add the credits (PayMongo may need a few seconds to mark the payment as paid). */
+  async function confirmPaymongo(tries = 0) {
+    if (tries === 0) history.replaceState(null, '', location.pathname + location.hash);
+    try {
+      const x = await api('/teacher/paymongo/confirm', {});
+      if (x.added) { me.user = x.user; toast('Payment complete: ' + x.added + ' credits added. Thank you!'); return viewAccount(); }
+      if (x.held) { toast('Payment received, but the amount did not match the package. The administrator will check it and add your credits.', true); return viewAccount(); }
+      if (x.waiting && tries < 4) return setTimeout(() => confirmPaymongo(tries + 1), 3000);
+      if (x.waiting) toast('PayMongo has not confirmed the payment yet. Your credits will be added automatically once it does; check again in a few minutes.', true);
+    } catch (e) { toast(e.message, true); }
   }
 
   async function viewAccount() {
@@ -1513,6 +1525,7 @@
           <div class="field"><label>2. Choose how to pay</label>${r.methods.length ? `<div class="methods">${r.methods.map((m, i) => `<label class="method"><input type="radio" name="method" value="${m.id}"${i === 0 ? ' checked' : ''}>${esc(m.label)}</label>`).join('')}</div>`
             : '<div class="note warn small">Payment methods are not set up yet. Send a request and the administrator will contact you.</div>'}</div>
           <div id="payBox"></div>
+          <div class="hint">One-time purchase, no subscription. By paying you agree to the <a href="/terms" target="_blank">Terms</a> and the <a href="/refunds" target="_blank">Refund policy</a>. See also <a href="/pricing" target="_blank">Pricing</a>.</div>
           <div class="hint" style="margin-top:12px">Need free access instead (e.g. a school trial)? <a href="#account" id="askAccess">Request free access</a>${r.supportContact ? ' · Questions? ' + esc(r.supportContact) : ''}</div></div></div></div>
       <div class="grid2">
         <div class="panel"><div class="hd"><h3>My requests</h3></div><div class="tablewrap"><table class="list"><tbody>${r.requests.length ? r.requests.map((q) => `<tr><td class="small nowrap">${esc(App.fmtDate(q.created_at))}</td>
@@ -1555,7 +1568,12 @@
       const m = method(), p = pack(), amt = p ? money(p.price, r.currency) : '';
       const due = p ? `<div class="due">Amount to pay: <b>${esc(amt)}</b> for ${p.credits} credit${p.credits === 1 ? '' : 's'}</div>` : '';
       let h = '';
-      if (m && m.id === 'paypal' && m.checkout && p) {
+      if (m && m.id === 'paymongo' && p) {
+        h = `${due}<button type="button" class="btn primary" id="pmPay">Pay ${esc(amt)} with GCash, Maya or card</button>
+          <div class="hint">You will pay on PayMongo's secure page, then come back here. Your credits are added right away.${m.test ? ' <b>(Test mode: no real money.)</b>' : ''}</div>`;
+      } else if (m && m.id === 'paymongo') {
+        h = '<div class="note warn small">Choose a package first.</div>';
+      } else if (m && m.id === 'paypal' && m.checkout && p) {
         h = `${due}<div id="ppButtons" class="pp-buttons"><div class="muted small">Loading PayPal…</div></div>
           <div class="hint">Pay with your PayPal account or a debit/credit card. Your credits are added right away.${m.checkout.sandbox ? ' <b>(Test mode: no real money.)</b>' : ''}</div>`;
       } else if (m && m.id === 'paypal') {
@@ -1570,6 +1588,10 @@
       $('#payBox').innerHTML = h;
       proofId = null;
       if ($('#ppButtons')) renderPayPal(m.checkout, p);
+      if ($('#pmPay')) $('#pmPay').onclick = async () => {
+        const b = $('#pmPay'); b.disabled = true; b.textContent = 'Opening PayMongo…';
+        try { location.href = (await api('/teacher/paymongo/checkout', { credits: p.credits })).url; } catch (e) { toast(e.message, true); paintPay(); }
+      };
       if ($('#rqProof')) $('#rqProof').onchange = async () => {
         const f = $('#rqProof').files[0]; proofId = null; if (!f) return;
         try {
@@ -1588,6 +1610,7 @@
     };
     $$('input[name=pack], input[name=method]').forEach((i) => { i.onchange = paintPay; });
     if (r.paymentsEnabled) paintPay();
+    if (/[?&]paid=1/.test(location.search)) confirmPaymongo();
     if ($('#askSend')) {
       $$('input[name=askKind]').forEach((i) => { i.onchange = () => {
         const days = $('input[name=askKind]:checked').value === 'access';

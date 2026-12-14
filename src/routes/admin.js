@@ -250,7 +250,9 @@ router.post('/test-email', async (req, res) => {
 
 router.get('/payments', async (req, res) => {
   const pp = require('../paypal').config();
-  res.json({ ok: true, paypalCheckout: pp ? { sandbox: pp.sandbox } : null, email: require('../mailer').enabled() });
+  const pm = require('../paymongo').config();
+  res.json({ ok: true, paypalCheckout: pp ? { sandbox: pp.sandbox } : null, paymongo: pm ? { test: pm.test, webhook: !!pm.webhookSecret } : null,
+    webhookUrl: req.protocol + '://' + req.get('host') + '/api/paymongo/webhook', email: require('../mailer').enabled() });
 });
 
 router.post('/requests/:id', async (req, res) => {

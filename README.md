@@ -61,6 +61,21 @@ In **Admin → Site settings**:
 
 Site settings shows whether automatic checkout is on. If a PayPal amount doesn't match the package, the payment is held as a request for you to check. Keep the secret key only in Render; never paste it into chat or into the code.
 
+### PayMongo (GCash, Maya, cards, QR Ph)
+Teachers pay on PayMongo's own page and their credits are added automatically.
+1. In the PayMongo dashboard → **Developers** → **API keys**, copy the **secret key** (`sk_test_…` to try with test payments, `sk_live_…` once your account is activated).
+2. In **Developers** → **Webhooks**, add a webhook with the URL `https://YOUR-DOMAIN/api/paymongo/webhook` and the event `checkout_session.payment.paid`. Copy its **signing secret** (`whsk_…`).
+3. On the server, add both lines to `~/exam-wizard/.env`, then restart: `sudo systemctl restart exam-wizard`.
+   ```
+   PAYMONGO_SECRET_KEY=sk_live_...
+   PAYMONGO_WEBHOOK_SECRET=whsk_...
+   ```
+4. In **Admin → Site settings**: tick **Show payment options to teachers** and **PayMongo**, keep the currency **PHP**, and fill in **Business details and policies**.
+
+Site settings shows whether PayMongo is connected and the exact webhook address. Never paste the keys into chat or into the code.
+
+The pages PayMongo asks for are at `/about`, `/pricing`, `/terms`, `/privacy` and `/refunds` (linked at the bottom of the sign-in page). They are built from your Site settings. Read them over and change anything that doesn't fit your business.
+
 ---
 
 ## Put it online for free (Render + Neon)

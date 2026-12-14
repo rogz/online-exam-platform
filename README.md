@@ -5,7 +5,7 @@ A website where **teachers** build and publish exams and **students** take them 
 needs no Google Sheets. It replaces the earlier Google Sheets version ([rogz/WebApp-for-Online-Exam](https://github.com/rogz/WebApp-for-Online-Exam)).
 
 - **Students** sign up for free, join classes with a class code, and see every exam from all their classes in one side panel: *In progress, Open now, Upcoming, Completed, Expired*.
-- **Teachers** sign up, then publish exams using an **access code** (free days of access) or **credits** (1 credit = publish 1 exam).
+- **Teachers** sign up, then publish exams using an **access code** (free days of access) or **credits** (1 credit per 30 minutes of exam time), or a **day pass** (unlimited exams for 1, 7 or 30 days).
 - **You (the admin)** create access codes, approve credit purchases, and manage teachers, students and site settings.
 
 **Online exams:**
@@ -42,7 +42,7 @@ needs no Google Sheets. It replaces the earlier Google Sheets version ([rogz/Web
 
 **Credits:**
 - New teachers get **5 free credits** when they sign up (change or turn off in Site settings → Free credits for each new teacher).
-- Publishing an exam the first time costs 1 credit, unless the teacher has days of full access.
+- Publishing costs 1 credit per 30 minutes of time limit (untimed and paper exams: 1), unless the teacher has a day pass or days of full access. Making a published exam longer costs only the difference. Change the minutes per credit and the day-pass prices in Site settings.
 - Editing, unpublishing and re-publishing that exam later is free.
 - Teachers pick a package (e.g. 10 credits for ₱100) and a payment method: **bank transfer**, **PayPal** or **GCash / other**.
 - For bank transfer and GCash, the teacher sends the money, then enters the reference number and can attach a picture of the receipt. You approve the request once you've checked the payment.

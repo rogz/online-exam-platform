@@ -35,10 +35,10 @@ const errText = (b) => ((b && b.errors) || []).map((e) => e.detail).filter(Boole
  * Starts a PayMongo checkout for one credit package. Returns { id, url }.
  * methods: PayMongo payment method types (e.g. gcash, paymaya, card, qrph, grab_pay); only ones active on the account work.
  */
-async function createCheckout({ credits, price, siteName, reference, methods, successUrl, cancelUrl, name, email }) {
-  const label = credits + ' ' + (siteName || 'Exam Wizard') + ' credit' + (credits === 1 ? '' : 's');
+async function createCheckout({ credits, days, price, siteName, reference, methods, successUrl, cancelUrl, name, email }) {
+  const label = days ? (siteName || 'Exam Wizard') + ' ' + days + '-day pass' : credits + ' ' + (siteName || 'Exam Wizard') + ' credit' + (credits === 1 ? '' : 's');
   const r = await call('POST', '/v1/checkout_sessions', { data: { attributes: {
-    line_items: [{ name: label, description: '1 credit = publish 1 exam', amount: Math.round(price * 100), currency: 'PHP', quantity: 1 }],
+    line_items: [{ name: label, description: days ? 'Unlimited exam publishing for ' + days + ' day' + (days === 1 ? '' : 's') : '1 credit = 30 minutes of exam time', amount: Math.round(price * 100), currency: 'PHP', quantity: 1 }],
     payment_method_types: methods,
     description: label,
     reference_number: reference,

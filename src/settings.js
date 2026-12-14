@@ -11,6 +11,9 @@ const DEFAULTS = {
   // Credit packages, one per line: "credits = price" (e.g. "10 = 100"). Lines like "10 credits — ₱100" also work.
   paymentsEnabled: false,              // show "Buy credits" to teachers; when off they see "Request an access code"
   creditPackages: '10 = 100\n30 = 250\n100 = 750',
+  creditMinutes: 30,                   // publishing costs 1 credit per this many minutes of time limit (0 = 1 credit per exam)
+  // Day passes, one per line: "days = price" (e.g. "1 = 49"): unlimited publishing for that many days. Empty = none sold.
+  passPackages: '1 = 49\n7 = 199\n30 = 499',
   currency: 'PHP',
   // Payment methods teachers can choose. Each one shows its own details.
   bankEnabled: false,

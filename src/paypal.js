@@ -41,13 +41,13 @@ async function call(method, path, body, extraHeaders) {
 }
 
 /** Creates an order for `credits` at `price` (a number) in `currency`. Returns the PayPal order id. */
-async function createOrder({ teacherId, credits, price, currency, siteName }) {
+async function createOrder({ teacherId, credits, days, price, currency, siteName }) {
   const r = await call('POST', '/v2/checkout/orders', {
     intent: 'CAPTURE',
     purchase_units: [{
       reference_id: 'credits',
-      custom_id: teacherId + ':' + credits,
-      description: credits + ' ' + (siteName || 'Exam Wizard') + ' credit' + (credits === 1 ? '' : 's'),
+      custom_id: teacherId + ':' + (days ? 'd' + days : credits), // "d7" = a 7-day pass
+      description: days ? (siteName || 'Exam Wizard') + ' ' + days + '-day pass' : credits + ' ' + (siteName || 'Exam Wizard') + ' credit' + (credits === 1 ? '' : 's'),
       amount: { currency_code: currency, value: price.toFixed(2) },
     }],
     application_context: { brand_name: String(siteName || 'Exam Wizard').slice(0, 120), shipping_preference: 'NO_SHIPPING', user_action: 'PAY_NOW' },

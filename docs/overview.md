@@ -13,7 +13,12 @@ students. Time zone Asia/Manila. Students often use phones for everything except
 - **Students** (free): sign up, join classes with a code or a join link, see every exam from all classes in one
   list (*Open now, Upcoming, Completed, Expired*), take exams, see their score if the teacher allows.
 - **Teachers**: classes, question bank, exams, results. Publishing an exam needs **days of access** (access code)
-  or **credits** (1 credit = first publish of 1 exam; editing/re-publishing is free). New teachers get **5 free
+  or **credits** (since Dec 2026: 1 credit per `creditMinutes` = 30 minutes of time limit, rounded up; untimed and paper
+  exams 1; `core.examCost`, mirrored in teacher.js. `exams.credits_paid` records what an exam paid, so saving a published
+  exam with a longer limit charges only the difference; the editor shows the cost live and disables *Save & publish*
+  when credits are short; the server refuses with 402 NO_CREDITS), or a **day pass** (`passPackages` "days = price",
+  default 1/7/30 days; bought like credits with PayMongo, PayPal or a manual request; adds days to `teacher_until`,
+  i.e. the same "full access" as access codes: unlimited publishing while it lasts). New teachers get **5 free
   credits** (Site settings).
 - **New teacher accounts** (Site settings): open / **need an access code or my approval** / closed. With approval: a valid
   access code works at once; without one the sign-up is a request (`users.pending_approval`, note in `signup_note`;

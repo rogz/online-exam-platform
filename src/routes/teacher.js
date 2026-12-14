@@ -51,10 +51,12 @@ router.get('/account', async (req, res) => {
     ok: true,
     user: auth.publicUser(req.user),
     ledger: await db.many('SELECT * FROM credit_ledger WHERE teacher_id = $1 ORDER BY at DESC LIMIT 50', [req.user.id]),
-    requests: await db.many(`SELECT id, kind, credits, reference, message, status, method, amount, currency, proof_image_id, created_at, handled_at
+    requests: await db.many(`SELECT id, kind, credits, days, reference, message, status, method, amount, currency, proof_image_id, created_at, handled_at
       FROM credit_requests WHERE teacher_id = $1 ORDER BY created_at DESC LIMIT 50`, [req.user.id]),
     paymentsEnabled: !!s.paymentsEnabled,
     packages: parsePackages(s.creditPackages),
+    passes: parsePackages(s.passPackages).map((p) => ({ days: p.credits, price: p.price })),
+    creditMinutes: Number(s.creditMinutes) || 0,
     currency: s.currency,
     methods: paymentMethods(s),
     supportContact: s.supportContact,
@@ -73,23 +75,25 @@ router.post('/requests', async (req, res) => {
   const credits = kind === 'credits' ? int(b.credits, 0, 1, 10000) : 0;
   if (kind === 'credits' && !credits) throw fail(400, 'BAD_INPUT', 'Enter how many credits you need.');
   const days = kind === 'access' ? int(b.days, 0, 0, 3650) : 0;
+  const paid = kind === 'credits' || b.pass === true; // paid for (credits or a day pass), not a free-access request
   let method = null, amount = null;
-  if (kind === 'credits') {
+  if (paid) {
     const methods = paymentMethods(s).map((x) => x.id);
     method = methods.includes(b.method) ? b.method : null;
     if (methods.length && !method) throw fail(400, 'BAD_INPUT', 'Choose how you paid.');
-    const pack = parsePackages(s.creditPackages).find((p) => p.credits === credits);
+    const pack = kind === 'credits' ? parsePackages(s.creditPackages).find((p) => p.credits === credits) : parsePackages(s.passPackages).find((p) => p.credits === days);
+    if (kind === 'access' && !pack) throw fail(400, 'BAD_INPUT', 'Choose one of the day passes.');
     amount = pack ? pack.price : null;
   }
   const reference = str(b.reference, 120) || null;
-  if (kind === 'credits' && s.paymentsEnabled && !reference && !isUuid(b.proofImageId)) throw fail(400, 'BAD_INPUT', 'Enter the payment reference number, or attach a picture of your receipt.');
+  if (paid && s.paymentsEnabled && !reference && !isUuid(b.proofImageId)) throw fail(400, 'BAD_INPUT', 'Enter the payment reference number, or attach a picture of your receipt.');
   let proof = null;
   if (isUuid(b.proofImageId)) proof = (await mine('images', b.proofImageId, req.user.id, 'Receipt picture')).id;
   const pending = await db.one(`SELECT count(*)::int AS n FROM credit_requests WHERE teacher_id = $1 AND status = 'pending'`, [req.user.id]);
   if (pending.n >= 5) throw fail(429, 'TOO_MANY', 'You already have 5 requests waiting. Please wait for the administrator.');
-  await db.query(`INSERT INTO credit_requests (teacher_id, kind, credits, reference, message, method, amount, currency, proof_image_id)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-  [req.user.id, kind, credits, reference, ((days ? 'Requested ' + days + ' days. ' : '') + str(b.message, 1000)).trim() || null, method, amount, amount === null ? null : s.currency, proof]);
+  await db.query(`INSERT INTO credit_requests (teacher_id, kind, credits, days, reference, message, method, amount, currency, proof_image_id)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+  [req.user.id, kind, credits, days, reference, ((days ? (paid ? 'Day pass: ' : 'Requested ') + days + ' day' + (days === 1 ? '' : 's') + '. ' : '') + str(b.message, 1000)).trim() || null, method, amount, amount === null ? null : s.currency, proof]);
   res.json({ ok: true });
 });
 
@@ -103,27 +107,28 @@ router.get('/payment-qr/:method', async (req, res) => {
 });
 
 // PayPal checkout: the teacher pays in a PayPal window and the credits are added at once.
-async function paypalPackage(credits) {
+async function paypalPackage(credits, days) {
   const s = await getSettings();
   if (!s.paymentsEnabled || !s.paypalEnabled || !paypal.config()) throw fail(400, 'PAYPAL_OFF', 'PayPal checkout is not available on this site.');
-  const pack = parsePackages(s.creditPackages).find((p) => p.credits === Number(credits));
-  if (!pack) throw fail(400, 'BAD_INPUT', 'Choose one of the credit packages.');
-  return { s, pack };
+  days = Number(days) || 0;
+  const found = days ? parsePackages(s.passPackages).find((p) => p.credits === days) : parsePackages(s.creditPackages).find((p) => p.credits === Number(credits));
+  if (!found) throw fail(400, 'BAD_INPUT', days ? 'Choose one of the day passes.' : 'Choose one of the credit packages.');
+  return { s, pack: days ? { credits: 0, days, price: found.price } : { credits: found.credits, days: 0, price: found.price } };
 }
 
 router.post('/paypal/order', async (req, res) => {
-  const { s, pack } = await paypalPackage(req.body && req.body.credits);
-  const id = await paypal.createOrder({ teacherId: req.user.id, credits: pack.credits, price: pack.price, currency: s.currency, siteName: s.siteName });
+  const { s, pack } = await paypalPackage(req.body && req.body.credits, req.body && req.body.days);
+  const id = await paypal.createOrder({ teacherId: req.user.id, credits: pack.credits, days: pack.days, price: pack.price, currency: s.currency, siteName: s.siteName });
   res.json({ ok: true, id });
 });
 
 router.post('/paypal/capture', async (req, res) => {
   const orderId = str(req.body && req.body.orderId, 64);
   if (!/^[A-Z0-9-]{5,64}$/i.test(orderId)) throw fail(400, 'BAD_INPUT', 'Unknown PayPal order.');
-  const done = await db.one('SELECT teacher_id, credits FROM credit_requests WHERE paypal_order_id = $1', [orderId]);
+  const done = await db.one('SELECT teacher_id, credits, days FROM credit_requests WHERE paypal_order_id = $1', [orderId]);
   if (done) {
     if (done.teacher_id !== req.user.id) throw fail(404, 'NOT_FOUND', 'Unknown PayPal order.');
-    return res.json({ ok: true, credits: done.credits, already: true, user: auth.publicUser(await auth.userById(req.user.id)) });
+    return res.json({ ok: true, credits: done.credits, days: done.days, already: true, user: auth.publicUser(await auth.userById(req.user.id)) });
   }
   const c = await paypal.captureOrder(orderId);
   const [teacherId, creditsText] = String(c.customId).split(':');
@@ -134,20 +139,21 @@ router.post('/paypal/capture', async (req, res) => {
       : 'PayPal did not complete the payment (' + (c.status || 'unknown') + '). No credits were added.');
   }
   const s = await getSettings();
-  const credits = Number(creditsText);
-  const pack = parsePackages(s.creditPackages).find((p) => p.credits === credits);
+  const days = /^d\d+$/.test(creditsText) ? Number(creditsText.slice(1)) : 0;
+  const credits = days ? 0 : Number(creditsText);
+  const pack = days ? parsePackages(s.passPackages).find((p) => p.credits === days) : parsePackages(s.creditPackages).find((p) => p.credits === credits);
   // The price is checked against the package at the time of payment; a mismatch goes to the admin instead.
   const matches = pack && c.currency === s.currency && Math.abs(c.amount - pack.price) < 0.005;
   const added = await db.tx(async (t) => {
-    const row = (await t.query(`INSERT INTO credit_requests (teacher_id, kind, credits, reference, message, method, amount, currency, paypal_order_id, status, handled_at)
-      VALUES ($1, 'credits', $2, $3, $4, 'paypal', $5, $6, $7, $8, $9) ON CONFLICT (paypal_order_id) DO NOTHING RETURNING id`,
+    const row = (await t.query(`INSERT INTO credit_requests (teacher_id, kind, credits, reference, message, method, amount, currency, paypal_order_id, status, handled_at, days)
+      VALUES ($1, $11, $2, $3, $4, 'paypal', $5, $6, $7, $8, $9, $10) ON CONFLICT (paypal_order_id) DO NOTHING RETURNING id`,
     [req.user.id, credits, c.captureId || orderId, matches ? 'Paid with PayPal checkout' : 'Paid with PayPal, but the amount did not match the package. Please check.',
-      c.amount || null, c.currency || null, orderId, matches ? 'approved' : 'pending', matches ? new Date() : null])).rows[0];
-    if (row && matches) await grantWith(t, req.user.id, { credits }, 'PayPal payment (' + (c.captureId || orderId) + ')');
-    return row ? (matches ? credits : 0) : null;
+      c.amount || null, c.currency || null, orderId, matches ? 'approved' : 'pending', matches ? new Date() : null, days, days ? 'access' : 'credits'])).rows[0];
+    if (row && matches) await grantWith(t, req.user.id, { credits, days }, (days ? days + '-day pass, PayPal' : 'PayPal payment') + ' (' + (c.captureId || orderId) + ')');
+    return row ? (matches ? 1 : 0) : null;
   });
   if (added === 0) throw fail(409, 'CHECK_NEEDED', 'Payment received, but the amount did not match the package. The administrator will check it and add your credits.');
-  res.json({ ok: true, credits, already: added === null, user: auth.publicUser(await auth.userById(req.user.id)) });
+  res.json({ ok: true, credits, days, already: added === null, user: auth.publicUser(await auth.userById(req.user.id)) });
 });
 
 // PayMongo checkout: the teacher pays on PayMongo's page (GCash, Maya, card …), comes back, and the credits are added.
@@ -156,19 +162,22 @@ router.post('/paymongo/checkout', async (req, res) => {
   const s = await getSettings();
   if (!s.paymentsEnabled || !s.paymongoEnabled || !paymongo.config()) throw fail(400, 'PAYMONGO_OFF', 'Online payment is not available on this site.');
   if (String(s.currency).toUpperCase() !== 'PHP') throw fail(400, 'PAYMONGO_OFF', 'Online payment works with prices in PHP only. The administrator needs to set the currency to PHP.');
-  const pack = parsePackages(s.creditPackages).find((p) => p.credits === Number(req.body && req.body.credits));
-  if (!pack) throw fail(400, 'BAD_INPUT', 'Choose one of the credit packages.');
+  const b = req.body || {};
+  const days = Number(b.days) || 0;
+  const pass = days ? parsePackages(s.passPackages).find((p) => p.credits === days) : null;
+  const pack = days ? (pass && { credits: 0, days, price: pass.price }) : parsePackages(s.creditPackages).find((p) => p.credits === Number(b.credits));
+  if (!pack) throw fail(400, 'BAD_INPUT', days ? 'Choose one of the day passes.' : 'Choose one of the credit packages.');
   if (pack.price < 20) throw fail(400, 'BAD_INPUT', 'PayMongo payments must be at least 20 PHP.');
   const base = req.protocol + '://' + req.get('host');
   const reference = 'EW-' + randomCode(8);
   const c = await paymongo.createCheckout({
-    credits: pack.credits, price: pack.price, siteName: s.siteName, reference,
+    credits: pack.credits, days: pack.days || 0, price: pack.price, siteName: s.siteName, reference,
     methods: String(s.paymongoMethods || 'gcash, paymaya, card').split(/[\s,]+/).filter(Boolean),
     successUrl: base + '/teacher?paid=1#account', cancelUrl: base + '/teacher#account',
     name: req.user.name, email: req.user.email,
   });
-  await db.query('INSERT INTO paymongo_checkouts (id, teacher_id, credits, amount, currency) VALUES ($1, $2, $3, $4, $5)',
-    [c.id, req.user.id, pack.credits, pack.price, 'PHP']);
+  await db.query('INSERT INTO paymongo_checkouts (id, teacher_id, credits, days, amount, currency) VALUES ($1, $2, $3, $4, $5, $6)',
+    [c.id, req.user.id, pack.credits, pack.days || 0, pack.price, 'PHP']);
   res.json({ ok: true, url: c.url });
 });
 
@@ -176,13 +185,13 @@ router.post('/paymongo/checkout', async (req, res) => {
 router.post('/paymongo/confirm', async (req, res) => {
   const open = await db.many(`SELECT id FROM paymongo_checkouts WHERE teacher_id = $1 AND status = 'open' AND created_at > now() - interval '2 days'
     ORDER BY created_at DESC LIMIT 5`, [req.user.id]);
-  let added = 0, held = 0, waiting = 0;
+  let added = 0, days = 0, held = 0, waiting = 0;
   for (const o of open) {
     const r = await finishPaymongo(o.id);
     if (!r) continue;
-    if (r.state === 'paid') added += r.credits; else if (r.state === 'held') held++; else waiting++;
+    if (r.state === 'paid') { added += r.credits; days += r.days; } else if (r.state === 'held') held++; else waiting++;
   }
-  res.json({ ok: true, added, held, waiting, user: auth.publicUser(await auth.userById(req.user.id)) });
+  res.json({ ok: true, added, days, held, waiting, user: auth.publicUser(await auth.userById(req.user.id)) });
 });
 
 // ───────── Overview (the teacher's home page) ─────────
@@ -658,6 +667,36 @@ async function examProblems(teacherId, e, forPublish, bankOwner) {
   return p;
 }
 
+/** Credits this exam costs to publish (1 per 30 minutes of time limit by default; see core.examCost). */
+async function costOf(e) {
+  const s = await getSettings();
+  return core.examCost(e.limitMin, e.options && e.options.paperMode, s.creditMinutes);
+}
+
+/**
+ * Pays for publishing (or for a longer time limit): takes the credits this exam has not paid yet.
+ * Admins and teachers with a day pass / full access pay nothing (the exam then counts as paid for).
+ * Returns the number of credits taken. Not enough credits → 402 NO_CREDITS, nothing changes.
+ */
+async function payFor(t, userId, examId, title, cost, why) {
+  const u = (await t.query('SELECT * FROM users WHERE id = $1 FOR UPDATE', [userId])).rows[0];
+  const ex = (await t.query('SELECT credits_paid FROM exams WHERE id = $1 FOR UPDATE', [examId])).rows[0];
+  const a = auth.teacherAccess(u);
+  const need = cost - (ex.credits_paid || 0);
+  if (need <= 0) return 0;
+  if (a.isAdmin || a.timeOk) { await t.query('UPDATE exams SET credits_paid = $2 WHERE id = $1', [examId, cost]); return 0; }
+  const pl = (n) => n + ' credit' + (n === 1 ? '' : 's');
+  if (a.credits < need) {
+    throw fail(402, 'NO_CREDITS', (why === 'longer' ? 'Making this exam longer needs ' + pl(need) + ' more' : 'Publishing this exam needs ' + pl(need)) +
+      ' (1 credit per 30 minutes of time limit), but you have ' + pl(a.credits) + '. Buy credits or a day pass in My account, or shorten the time limit.');
+  }
+  await t.query('UPDATE users SET credits = credits - $2 WHERE id = $1', [userId, need]);
+  await t.query('INSERT INTO credit_ledger (teacher_id, credits, reason) VALUES ($1, $2, $3)', [userId, -need,
+    (why === 'longer' ? 'Longer time limit for "' : 'Published "') + title + '"']);
+  await t.query('UPDATE exams SET credits_paid = $2 WHERE id = $1', [examId, cost]);
+  return need;
+}
+
 const examCols = (e) => [e.classId, e.title, e.instructions, JSON.stringify(e.questionIds), e.start, e.end, e.limitMin, e.shuffleQ, e.shuffleC, e.showScore,
   e.displayMode, e.allowBack, e.questionSeconds, e.pickCount, JSON.stringify(e.topicCounts), e.faceMode, e.cameraPreview, e.allowedDevices, e.password, JSON.stringify(e.options)];
 
@@ -768,18 +807,10 @@ router.post('/exams/:id', async (req, res) => {
     });
     const p = await examProblems(req.user.id, e, true, x.bank_owner);
     if (p.length) throw fail(400, 'BAD_INPUT', 'Before publishing, please fix: ' + p.join('; ') + '.');
+    const cost = await costOf(e);
     const charged = await db.tx(async (t) => {
-      const u = (await t.query('SELECT * FROM users WHERE id = $1 FOR UPDATE', [req.user.id])).rows[0];
-      const ex = (await t.query('SELECT credit_spent FROM exams WHERE id = $1 FOR UPDATE', [x.id])).rows[0];
-      const a = auth.teacherAccess(u);
-      let charge = false;
-      if (!ex.credit_spent && !a.isAdmin && !a.timeOk) {
-        if (a.credits < 1) throw fail(402, 'NO_CREDITS', 'You need an access code or 1 credit to publish this exam. Go to My account to redeem an access code or request one.');
-        await t.query('UPDATE users SET credits = credits - 1 WHERE id = $1', [u.id]);
-        await t.query('INSERT INTO credit_ledger (teacher_id, credits, reason) VALUES ($1, -1, $2)', [u.id, 'Published "' + x.title + '"']);
-        charge = true;
-      }
-      await t.query('UPDATE exams SET published = true, published_at = COALESCE(published_at, now()), credit_spent = credit_spent OR $2, updated_at = now() WHERE id = $1', [x.id, charge || a.timeOk || a.isAdmin]);
+      const charge = await payFor(t, req.user.id, x.id, x.title, cost, 'publish');
+      await t.query('UPDATE exams SET published = true, published_at = COALESCE(published_at, now()), credit_spent = true, updated_at = now() WHERE id = $1', [x.id]);
       return charge;
     });
     return res.json({ ok: true, charged, exam: await db.one('SELECT * FROM exams WHERE id = $1', [x.id]), user: auth.publicUser(await auth.userById(req.user.id)) });
@@ -794,10 +825,16 @@ router.post('/exams/:id', async (req, res) => {
   const e = examInput(b);
   const p = await examProblems(req.user.id, e, x.published, x.bank_owner);
   if (p.length) throw fail(400, 'BAD_INPUT', 'Please fix: ' + p.join('; ') + '.');
+  // a published exam made longer: pay the difference first (nothing when it is already paid for)
+  let charged = 0;
+  if (x.published) {
+    const cost = await costOf(e);
+    if (cost > (x.credits_paid || 0)) charged = await db.tx((t) => payFor(t, req.user.id, x.id, e.title || x.title, cost, 'longer'));
+  }
   const row = await db.one(`UPDATE exams SET class_id=$1, title=$2, instructions=$3, question_ids=$4, start_at=$5, end_at=$6, time_limit_min=$7, shuffle_q=$8,
       shuffle_c=$9, show_score=$10, display_mode=$11, allow_back=$12, question_seconds=$13, pick_count=$14, topic_counts=$15, face_mode=$16,
       camera_preview=$17, allowed_devices=$18, password=$19, options=$20, updated_at=now() WHERE id = $21 RETURNING *`, [...examCols(e), x.id]);
-  res.json({ ok: true, exam: row });
+  res.json({ ok: true, exam: row, charged, user: charged ? auth.publicUser(await auth.userById(req.user.id)) : undefined });
 });
 
 // ───────── Results ─────────

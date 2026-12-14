@@ -146,6 +146,7 @@ table.list tr:hover td { background: #fafbfc; }
 
 /* Buying credits */
 .packs { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.pass-h { margin: 14px 0 6px; font-size: 13.5px; }
 .pack { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); cursor: pointer; }
 .pack input { position: absolute; opacity: 0; pointer-events: none; }
 .pack b { font-size: 15px; }

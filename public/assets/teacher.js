@@ -667,7 +667,8 @@
 
   // ───────── Exam editor ─────────
   async function viewExamEditor(id) {
-    const [classes, qs, folders] = await Promise.all([getClasses(true), getQuestions(true), getFolders()]);
+    const [classes, qs, folders, fresh] = await Promise.all([getClasses(true), getQuestions(true), getFolders(), api('/auth/me')]);
+    me = fresh; renderMe(); // up-to-date credits for the cost line (the admin may have added some meanwhile)
     const x = id && id !== 'new' ? (await api('/teacher/exams/' + id)).exam : null;
     if (x && x.shared_from) return viewSharedExam(x, classes); // shared with me: only the class, times, password and publishing
     if (!classes.filter((c) => !c.archived).length && !x) {
@@ -1073,7 +1074,30 @@
 
     drawPicker(); syncMode();
     const a = me.user.access || {};
-    $('#pubHint').textContent = me.user.role === 'admin' || a.timeOk ? 'Publishing is included in your access.' : x && x.credit_spent ? 'Already paid for: publishing again is free.' : 'Publishing uses 1 credit (you have ' + (a.credits || 0) + ').';
+    // What publishing costs: 1 credit per 30 minutes of time limit (shown live; publishing is blocked without enough credits)
+    const paintCost = () => {
+      const paper = (($('input[name=eNet]:checked') || {}).value) === 'PAPER';
+      const mins = Number($('#eLimit').value) || 0, per = Number(me.site.creditMinutes) || 0;
+      const cost = examCost(mins, paper, per), paid = (x && x.credits_paid) || 0, need = Math.max(0, cost - paid), have = a.credits || 0;
+      const pl = (n) => n + ' credit' + (n === 1 ? '' : 's');
+      const why = paper ? 'paper exam' : !mins ? 'no time limit' : per ? mins + ' minutes · 1 credit per ' + per + ' minutes' : '1 credit per exam';
+      const h = $('#pubHint'), pb = $('#pubBtn');
+      let short = false;
+      if (me.user.role === 'admin') h.innerHTML = 'Publishing is free for administrators.';
+      else if (a.timeOk) h.innerHTML = '<span class="tag ok">Day pass</span> Publishing is free until ' + esc(App.fmtDate(a.until)) + '.';
+      else if (x && x.published) h.innerHTML = need ? 'This longer time limit costs <b>' + pl(need) + ' more</b> when you save (' + esc(why) + '). You have ' + pl(have) + '.' : 'Paid for. Edit and save as often as you like; only a longer time limit costs more.';
+      else if (!need) h.innerHTML = 'Already paid for: publishing again is free.';
+      else {
+        short = have < need;
+        h.innerHTML = 'Publishing costs <b>' + pl(need) + '</b> (' + esc(why) + '). You have <b>' + pl(have) + '</b>.' +
+          (short ? ' <span class="tag warn">Not enough credits</span> <a href="#account">Buy credits or a day pass</a>, or shorten the time limit.' : '');
+      }
+      h.classList.toggle('warn-text', short);
+      if (pb) { pb.disabled = short; pb.title = short ? 'Not enough credits' : ''; }
+    };
+    paintCost();
+    $('#eLimit').addEventListener('input', paintCost);
+    $$('input[name=eNet]').forEach((r) => r.addEventListener('change', paintCost));
 
     const body = () => ({
       classId: $('#eClass').value, title: $('#eTitle').value, instructions: $('#eInstr').value, questionIds: order.slice(),
@@ -1095,8 +1119,11 @@
         parts: $('#eParts').checked ? parts.filter((p) => p.types.length || p.topics.length) : [],
         pointsRule: { mode: pr.mode, all: pr.all, byType: pr.byType, byTopic: pr.byTopic } },
     });
+    let lastCharged = 0;
     async function save() {
       const r = await api(x ? '/teacher/exams/' + x.id : '/teacher/exams', body());
+      lastCharged = r.charged || 0;
+      if (r.user) { me.user = r.user; renderMe(); }
       return r.exam;
     }
     if ($('#copyExamLink')) $('#copyExamLink').onclick = () => App.copyText(location.origin + '/exam?id=' + x.id);
@@ -1108,14 +1135,14 @@
       } catch (err) { if (w) w.close(); toast(err.message, true); }
     };
     $('#saveBtn').onclick = async () => {
-      try { const e = await save(); toast('Saved'); if (!x) location.hash = '#exam/' + e.id; else route(); } catch (err) { toast(err.message, true); }
+      try { const e = await save(); toast(lastCharged ? 'Saved. ' + lastCharged + ' more credit' + (lastCharged === 1 ? '' : 's') + ' used for the longer time limit.' : 'Saved'); if (!x) location.hash = '#exam/' + e.id; else route(); } catch (err) { toast(err.message, true); }
     };
     const pub = $('#pubBtn');
     if (pub) pub.onclick = async () => {
       try {
         const e = await save();
         const r = await api('/teacher/exams/' + e.id, { publish: true });
-        toast(r.charged ? 'Published. 1 credit used.' : 'Published. Students in the class can now see it.');
+        toast(r.charged ? 'Published. ' + r.charged + ' credit' + (r.charged === 1 ? '' : 's') + ' used.' : 'Published. Students in the class can now see it.');
         me.user = r.user; renderMe();
         location.hash = '#exam/' + e.id; route();
       } catch (err) { toast(err.message, true); if (err.code === 'NO_CREDITS') setTimeout(() => { location.hash = '#account'; }, 1500); }
@@ -1469,6 +1496,14 @@
   }
 
   // ───────── Account ─────────
+  /** Credits to publish an exam (same rule as core.examCost on the server). */
+  function examCost(limitMin, paper, perMin) {
+    const m = Number(limitMin) || 0, p = Number(perMin) || 0;
+    if (paper || m <= 0 || p <= 0) return 1;
+    return Math.max(1, Math.ceil(m / p - 1e-9));
+  }
+  const costRule = (per) => (per ? '1 credit = ' + per + ' minutes of exam time (a ' + per * 2 + '-minute exam uses 2 credits; no time limit or paper exam: 1 credit). Editing later is free unless you make it longer.'
+    : '1 credit = publish 1 exam. Editing and re-publishing it later is free.');
   const money = (n, cur) => { try { return new Intl.NumberFormat('en-PH', { style: 'currency', currency: cur || 'PHP' }).format(n); } catch (e) { return (cur || '') + ' ' + n; } };
   const methodName = (m) => ({ bank: 'Bank transfer', paypal: 'PayPal', paymongo: 'PayMongo (GCash, Maya or card)', other: 'GCash / other' })[m] || '';
   let paypalSdk = null;
@@ -1490,7 +1525,7 @@
     if (tries === 0) history.replaceState(null, '', location.pathname + location.hash);
     try {
       const x = await api('/teacher/paymongo/confirm', {});
-      if (x.added) { me.user = x.user; toast('Payment complete: ' + x.added + ' credits added. Thank you!'); return viewAccount(); }
+      if (x.added || x.days) { me.user = x.user; toast('Payment complete: ' + [x.added ? x.added + ' credits added' : '', x.days ? 'your ' + x.days + '-day pass is on' : ''].filter(Boolean).join(' and ') + '. Thank you!'); return viewAccount(); }
       if (x.held) { toast('Payment received, but the amount did not match the package. The administrator will check it and add your credits.', true); return viewAccount(); }
       if (x.waiting && tries < 4) return setTimeout(() => confirmPaymongo(tries + 1), 3000);
       if (x.waiting) toast('PayMongo has not confirmed the payment yet. Your credits will be added automatically once it does; check again in a few minutes.', true);
@@ -1505,7 +1540,7 @@
       <div class="panel"><div class="hd"><h2>My access</h2></div><div class="bd access">
         <div>${r.user.role === 'admin' ? '<b>Administrator</b>: you can publish without credits.' :
           a.timeOk ? '<span class="tag ok">Full access</span> until <b>' + esc(App.fmtDate(a.until)) + '</b>. Publishing is free during this time.' :
-          '<span class="tag ' + (a.credits ? 'ok' : 'warn') + '">' + (a.credits || 0) + ' credit' + (a.credits === 1 ? '' : 's') + '</span> 1 credit = publish 1 exam. Editing and re-publishing it later is free.'}</div></div></div>
+          '<span class="tag ' + (a.credits ? 'ok' : 'warn') + '">' + (a.credits || 0) + ' credit' + (a.credits === 1 ? '' : 's') + '</span> ' + esc(costRule(r.creditMinutes)) + ' Without enough credits an exam cannot be published.'}</div></div></div>
       <div class="grid2">
         <div class="panel"><div class="hd"><h3>Redeem an access code</h3></div><div class="bd">
           <div class="field"><label for="code">Access code</label><input type="text" id="code" autocomplete="off" placeholder="e.g. TABC-DEFG" style="text-transform:uppercase"></div>
@@ -1513,15 +1548,18 @@
         ${!r.paymentsEnabled ? `<div class="panel" id="askPanel"><div class="hd"><h3>Request an access code</h3></div><div class="bd">
           <div class="field"><label>I need</label><div class="methods">
             <label class="method"><input type="radio" name="askKind" value="access" checked>Days of full access</label>
-            <label class="method"><input type="radio" name="askKind" value="credits">Credits <span class="muted small">(1 credit = 1 exam)</span></label></div></div>
+            <label class="method"><input type="radio" name="askKind" value="credits">Credits <span class="muted small">(1 credit = 30 minutes of exam time)</span></label></div></div>
           <div class="field"><label for="askAmount" id="askAmountLabel">How many days?</label><input type="number" id="askAmount" min="1" value="30" style="max-width:140px"></div>
           <div class="field"><label for="askMsg">Message to the administrator</label><textarea id="askMsg" rows="3" placeholder="e.g. school, subject, number of classes and students"></textarea></div>
           <button type="button" class="btn primary" id="askSend">Send request</button>
           <div class="hint">When the administrator approves it, the access is added to your account automatically. You don't need to type a code.${r.supportContact ? ' Questions? ' + esc(r.supportContact) : ''}</div></div></div></div>` : ''}
-        <div class="panel" id="buyPanel"${r.paymentsEnabled ? '' : ' hidden'}><div class="hd"><h3>Buy credits</h3></div><div class="bd">
+        <div class="panel" id="buyPanel"${r.paymentsEnabled ? '' : ' hidden'}><div class="hd"><h3>Buy credits or a day pass</h3></div><div class="bd">
           <div class="field"><label>1. Choose a package</label>${r.packages.length ? `<div class="packs">${r.packages.map((p, i) => `<label class="pack"><input type="radio" name="pack" value="${p.credits}"${i === 0 ? ' checked' : ''}>
-            <b>${p.credits} credit${p.credits === 1 ? '' : 's'}</b><span>${esc(money(p.price, r.currency))}</span><small>${esc(money(p.price / p.credits, r.currency))} per exam</small></label>`).join('')}</div>`
-            : '<input type="number" id="rqCredits" min="1" value="10">'}<div class="hint">1 credit = publish 1 exam. Editing and re-publishing it later is free.</div></div>
+            <b>${p.credits} credit${p.credits === 1 ? '' : 's'}</b><span>${esc(money(p.price, r.currency))}</span><small>${esc(money(p.price / p.credits, r.currency))} per credit</small></label>`).join('')}</div>`
+            : '<input type="number" id="rqCredits" min="1" value="10">'}<div class="hint">${esc(costRule(r.creditMinutes))}</div>
+            ${r.passes.length ? `<div class="pass-h"><b>Or a day pass:</b> publish as many exams as you like while it lasts.</div><div class="packs">${r.passes.map((p) => `<label class="pack"><input type="radio" name="pack" value="d${p.days}">
+            <b>${p.days === 1 ? '1-day pass' : p.days + '-day pass'}</b><span>${esc(money(p.price, r.currency))}</span><small>unlimited exams for ${p.days === 1 ? '24 hours' : p.days + ' days'}</small></label>`).join('')}</div>
+            <div class="hint">A day pass starts when it is added (or when your current pass ends). Exams published during the pass stay published after it ends.</div>` : ''}</div>
           <div class="field"><label>2. Choose how to pay</label>${r.methods.length ? `<div class="methods">${r.methods.map((m, i) => `<label class="method"><input type="radio" name="method" value="${m.id}"${i === 0 ? ' checked' : ''}>${esc(m.label)}</label>`).join('')}</div>`
             : '<div class="note warn small">Payment methods are not set up yet. Send a request and the administrator will contact you.</div>'}</div>
           <div id="payBox"></div>
@@ -1529,7 +1567,7 @@
           <div class="hint" style="margin-top:12px">Need free access instead (e.g. a school trial)? <a href="#account" id="askAccess">Request free access</a>${r.supportContact ? ' · Questions? ' + esc(r.supportContact) : ''}</div></div></div></div>
       <div class="grid2">
         <div class="panel"><div class="hd"><h3>My requests</h3></div><div class="tablewrap"><table class="list"><tbody>${r.requests.length ? r.requests.map((q) => `<tr><td class="small nowrap">${esc(App.fmtDate(q.created_at))}</td>
-          <td>${q.kind === 'access' ? 'Access' : q.credits + ' credits'}${q.amount ? ' · ' + esc(money(q.amount, q.currency || r.currency)) : ''}<div class="small muted">${esc(methodName(q.method))}${q.reference ? ' · Ref ' + esc(q.reference) : ''}</div></td>
+          <td>${q.kind === 'access' ? (q.amount || q.method ? q.days + '-day pass' : 'Access') : q.credits + ' credits'}${q.amount ? ' · ' + esc(money(q.amount, q.currency || r.currency)) : ''}<div class="small muted">${esc(methodName(q.method))}${q.reference ? ' · Ref ' + esc(q.reference) : ''}</div></td>
           <td><span class="tag ${q.status === 'approved' ? 'ok' : q.status === 'rejected' ? 'bad' : 'warn'}">${esc(q.status)}</span></td></tr>`).join('') : '<tr><td><div class="empty">No requests yet.</div></td></tr>'}</tbody></table></div></div>
         <div class="panel"><div class="hd"><h3>History</h3></div><div class="tablewrap"><table class="list"><tbody>${r.ledger.length ? r.ledger.map((l) => `<tr><td class="small nowrap">${esc(App.fmtDate(l.at))}</td><td>${esc(l.reason)}</td>
           <td class="num nowrap">${l.credits ? (l.credits > 0 ? '+' : '') + l.credits + ' cr' : ''}${l.days ? ' ' + (l.days > 0 ? '+' : '') + l.days + ' days' : ''}</td></tr>`).join('') : '<tr><td><div class="empty">Nothing yet.</div></td></tr>'}</tbody></table></div></div></div>
@@ -1539,8 +1577,13 @@
     $('#redeem').onclick = async () => {
       try { const x = await api('/teacher/redeem', { code: $('#code').value }); toast(x.message); me.user = x.user; viewAccount(); } catch (e) { toast(e.message, true); }
     };
-    const credits = () => Number((($('input[name=pack]:checked') || {}).value) || ($('#rqCredits') || {}).value || 0);
-    const pack = () => r.packages.find((p) => p.credits === credits());
+    const credits = () => Number((($('input[name=pack]:checked') || {}).value) || ($('#rqCredits') || {}).value || 0) || 0;
+    const pack = () => {
+      const v = String(($('input[name=pack]:checked') || {}).value || '');
+      if (v[0] === 'd') { const d = r.passes.find((p) => 'd' + p.days === v); return d && { credits: 0, days: d.days, price: d.price }; }
+      const p = r.packages.find((q) => q.credits === credits()); return p && { credits: p.credits, days: 0, price: p.price };
+    };
+    const what = (p) => (p.days ? (p.days === 1 ? 'a 1-day pass' : 'a ' + p.days + '-day pass') : p.credits + ' credit' + (p.credits === 1 ? '' : 's'));
     const method = () => r.methods.find((m) => m.id === (($('input[name=method]:checked') || {}).value));
     let proofId = null;
     const manualForm = (m) => `<div class="field"><label for="rqRef">3. Payment reference number</label><input type="text" id="rqRef" autocomplete="off" placeholder="${m && m.id === 'bank' ? 'e.g. transfer reference' : m && m.id === 'paypal' ? 'PayPal transaction ID' : 'e.g. GCash reference no.'}"></div>
@@ -1553,11 +1596,11 @@
         box.innerHTML = '';
         paypal.Buttons({
           style: { layout: 'vertical', shape: 'rect', label: 'pay' },
-          createOrder: async () => (await api('/teacher/paypal/order', { credits: p.credits })).id,
+          createOrder: async () => (await api('/teacher/paypal/order', { credits: p.credits, days: p.days })).id,
           onApprove: async (data) => {
             try {
               const x = await api('/teacher/paypal/capture', { orderId: data.orderID });
-              me.user = x.user; toast('Payment complete: ' + x.credits + ' credits added. Thank you!'); viewAccount();
+              me.user = x.user; toast(x.days ? 'Payment complete: your ' + x.days + '-day pass is on. Thank you!' : 'Payment complete: ' + x.credits + ' credits added. Thank you!'); viewAccount();
             } catch (e) { toast(e.message, true); }
           },
           onError: (err) => toast('PayPal error: ' + ((err && err.message) || 'please try again'), true),
@@ -1566,11 +1609,11 @@
     };
     const paintPay = () => {
       const m = method(), p = pack(), amt = p ? money(p.price, r.currency) : '';
-      const due = p ? `<div class="due">Amount to pay: <b>${esc(amt)}</b> for ${p.credits} credit${p.credits === 1 ? '' : 's'}</div>` : '';
+      const due = p ? `<div class="due">Amount to pay: <b>${esc(amt)}</b> for ${esc(what(p))}</div>` : '';
       let h = '';
       if (m && m.id === 'paymongo' && p) {
         h = `${due}<button type="button" class="btn primary" id="pmPay">Pay ${esc(amt)} with GCash, Maya or card</button>
-          <div class="hint">You will pay on PayMongo's secure page, then come back here. Your credits are added right away.${m.test ? ' <b>(Test mode: no real money.)</b>' : ''}</div>`;
+          <div class="hint">You will pay on PayMongo's secure page, then come back here. Your ${p.days ? 'day pass starts' : 'credits are added'} right away.${m.test ? ' <b>(Test mode: no real money.)</b>' : ''}</div>`;
       } else if (m && m.id === 'paymongo') {
         h = '<div class="note warn small">Choose a package first.</div>';
       } else if (m && m.id === 'paypal' && m.checkout && p) {
@@ -1590,7 +1633,7 @@
       if ($('#ppButtons')) renderPayPal(m.checkout, p);
       if ($('#pmPay')) $('#pmPay').onclick = async () => {
         const b = $('#pmPay'); b.disabled = true; b.textContent = 'Opening PayMongo…';
-        try { location.href = (await api('/teacher/paymongo/checkout', { credits: p.credits })).url; } catch (e) { toast(e.message, true); paintPay(); }
+        try { location.href = (await api('/teacher/paymongo/checkout', p.days ? { days: p.days } : { credits: p.credits })).url; } catch (e) { toast(e.message, true); paintPay(); }
       };
       if ($('#rqProof')) $('#rqProof').onchange = async () => {
         const f = $('#rqProof').files[0]; proofId = null; if (!f) return;
@@ -1603,7 +1646,8 @@
       };
       if ($('#request')) $('#request').onclick = async () => {
         try {
-          await api('/teacher/requests', { kind: 'credits', credits: credits(), method: m ? m.id : '', reference: $('#rqRef').value, proofImageId: proofId, message: $('#rqMsg').value });
+          const p = pack(), base = { method: m ? m.id : '', reference: $('#rqRef').value, proofImageId: proofId, message: $('#rqMsg').value };
+          await api('/teacher/requests', p && p.days ? { ...base, kind: 'access', pass: true, days: p.days } : { ...base, kind: 'credits', credits: credits() });
           toast('Request sent to the administrator'); viewAccount();
         } catch (e) { toast(e.message, true); }
       };

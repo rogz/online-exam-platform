@@ -271,10 +271,10 @@ router.post('/requests/:id', async (req, res) => {
   const b = req.body || {};
   if (b.action === 'approve') {
     const credits = int(b.credits, r.credits, 0, 100000);
-    const days = int(b.days, 0, 0, 3650);
+    const days = int(b.days, r.days || 0, 0, 3650);
     if (!credits && !days) throw fail(400, 'BAD_INPUT', 'Enter credits or days to give.');
     await grant(r.teacher_id, { credits, days }, 'Approved request' + (r.reference ? ' (ref ' + r.reference + ')' : ''));
-    await db.query(`UPDATE credit_requests SET status = 'approved', credits = $1, handled_by = $2, handled_at = now() WHERE id = $3`, [credits, req.user.id, r.id]);
+    await db.query(`UPDATE credit_requests SET status = 'approved', credits = $1, days = $4, handled_by = $2, handled_at = now() WHERE id = $3`, [credits, req.user.id, r.id, days]);
   } else {
     await db.query(`UPDATE credit_requests SET status = 'rejected', handled_by = $1, handled_at = now() WHERE id = $2`, [req.user.id, r.id]);
   }

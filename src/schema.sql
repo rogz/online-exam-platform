@@ -431,4 +431,13 @@ CREATE TABLE IF NOT EXISTS paymongo_checkouts (
   created_at  timestamptz NOT NULL DEFAULT now(),
   paid_at     timestamptz
 );
+-- a day pass instead of credits
+ALTER TABLE paymongo_checkouts ADD COLUMN IF NOT EXISTS days integer NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS paymongo_checkouts_teacher ON paymongo_checkouts (teacher_id, created_at);
+
+-- Publishing costs 1 credit per 30 minutes of time limit (Dec 2026): what each exam has paid so far, so a longer
+-- time limit later only costs the difference. Exams paid before this count as paid for their current length.
+ALTER TABLE exams ADD COLUMN IF NOT EXISTS credits_paid integer NOT NULL DEFAULT 0;
+UPDATE exams SET credits_paid = GREATEST(1, ceil(time_limit_min / 30.0))::int WHERE credit_spent AND credits_paid = 0;
+-- Day passes bought or requested (days of unlimited publishing)
+ALTER TABLE credit_requests ADD COLUMN IF NOT EXISTS days integer NOT NULL DEFAULT 0;

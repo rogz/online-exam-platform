@@ -90,7 +90,7 @@
         <div class="panel"><div class="hd"><h3>How teacher access works</h3></div><div class="bd">
         <ul class="dash-howto">
           <li>Anyone can sign up as a teacher and build classes, questions and exams.</li>
-          <li>To <b>publish</b> an exam, a teacher needs <b>full access</b> (days, e.g. a 30-day free trial) or <b>credits</b> (1 credit = 1 exam).</li>
+          <li>To <b>publish</b> an exam, a teacher needs <b>full access</b> (days, e.g. a 30-day free trial) or <b>credits</b> (1 credit per 30 minutes of exam time), or a <b>day pass</b> they buy (unlimited exams while it lasts).</li>
           <li>Give access with <a href="#codes">access codes</a>, or add it directly on the <a href="#teachers">Teachers</a> page.</li>
           <li>Teachers who pay send a <a href="#requests">credit request</a> with their payment reference; approve it once you have checked the payment.</li></ul></div></div></div></div></div>`;
     try {
@@ -111,7 +111,7 @@
     view.innerHTML = `<div class="panel"><div class="hd"><h2>Credit requests</h2></div><div class="tablewrap"><table class="list"><thead><tr><th>Date</th><th>Teacher</th><th>Request</th><th>Reference / message</th><th>Status</th><th></th></tr></thead><tbody>
       ${r.requests.length ? r.requests.map((q) => `<tr><td class="small nowrap">${esc(App.fmtDate(q.created_at))}</td>
         <td><b>${esc(q.teacher_name)}</b><div class="small muted">${esc(q.teacher_email)}</div><div class="small muted">Has ${q.teacher_credits} cr${q.teacher_until && new Date(q.teacher_until) > Date.now() ? ', access until ' + esc(App.fmtDay(q.teacher_until)) : ''}</div></td>
-        <td>${q.kind === 'access' ? 'Free access' : '<b>' + q.credits + '</b> credits'}${q.amount ? '<div class="small">' + esc(money(q.amount, q.currency)) + '</div>' : ''}${q.method ? '<div class="small muted">' + esc(methodName(q.method)) + '</div>' : ''}</td>
+        <td>${q.kind === 'access' ? (q.amount || q.method ? '<b>' + q.days + '-day pass</b>' : 'Free access' + (q.days ? ' (' + q.days + ' days)' : '')) : '<b>' + q.credits + '</b> credits'}${q.amount ? '<div class="small">' + esc(money(q.amount, q.currency)) + '</div>' : ''}${q.method ? '<div class="small muted">' + esc(methodName(q.method)) + '</div>' : ''}</td>
         <td class="small">${q.reference ? '<b>Ref:</b> ' + esc(q.reference) + '<br>' : ''}${esc(q.message || '')}${q.proof_image_id ? '<div><a href="/api/admin/requests/' + q.id + '/proof" target="_blank" rel="noopener">View receipt picture</a></div>' : ''}</td>
         <td><span class="tag ${q.status === 'approved' ? 'ok' : q.status === 'rejected' ? 'bad' : 'warn'}">${esc(q.status)}</span></td>
         <td class="nowrap">${q.status === 'pending' ? `<button type="button" class="btn small primary" data-approve="${q.id}">Approve…</button> <button type="button" class="btn small danger" data-reject="${q.id}">Reject</button>` : ''}</td></tr>`).join('')
@@ -122,9 +122,9 @@
     });
     $$('[data-approve]').forEach((b) => b.onclick = () => {
       const q = r.requests.find((x) => x.id === b.dataset.approve);
-      dialog('Approve request', `<p style="margin-top:0">${esc(q.teacher_name)} asked for ${q.kind === 'access' ? 'free access' : q.credits + ' credits'}. Give:</p>
+      dialog('Approve request', `<p style="margin-top:0">${esc(q.teacher_name)} asked for ${q.kind === 'access' ? (q.amount || q.method ? 'a ' + q.days + '-day pass' : 'free access') : q.credits + ' credits'}. Give:</p>
         <div class="grid2"><div class="field"><label for="apCred">Credits</label><input type="number" id="apCred" min="0" value="${q.kind === 'credits' ? q.credits : 0}"></div>
-        <div class="field"><label for="apDays">Days of full access</label><input type="number" id="apDays" min="0" value="${q.kind === 'access' ? (Number((String(q.message || '').match(/^Requested (\d+) days/) || [])[1]) || 30) : 0}"></div></div>`, {
+        <div class="field"><label for="apDays">Days of full access</label><input type="number" id="apDays" min="0" value="${q.kind === 'access' ? (q.days || Number((String(q.message || '').match(/^Requested (\d+) days/) || [])[1]) || 30) : 0}"></div></div>`, {
         buttons: [{ label: 'Cancel' }, { label: 'Approve', primary: true, onClick: async (ov) => {
           await api('/admin/requests/' + q.id, { action: 'approve', credits: $('#apCred', ov).value, days: $('#apDays', ov).value }); toast('Approved'); route(); badge();
         } }],
@@ -265,6 +265,10 @@
       <h3 class="settings-h">Credit packages</h3>
       <div class="grid2"><div class="field"><label for="sPack">Packages, one per line: <code>credits = price</code></label><textarea id="sPack" rows="4">${esc(s.creditPackages)}</textarea>
         <div class="hint">e.g. <code>10 = 100</code> means 10 credits for 100. Teachers pick one of these.</div></div>
+        <div class="field"><label for="sPass">Day passes, one per line: <code>days = price</code></label><textarea id="sPass" rows="3">${esc(s.passPackages)}</textarea>
+          <div class="hint">e.g. <code>1 = 49</code>: unlimited publishing for 24 hours for 49. Leave empty to sell no day passes.</div></div></div>
+      <div class="grid2"><div class="field"><label for="sCreditMin">Minutes of exam time per credit</label><input type="number" id="sCreditMin" min="0" max="1000" value="${esc(s.creditMinutes)}" style="max-width:120px">
+          <div class="hint">30 = a 60-minute exam uses 2 credits. Exams without a time limit and paper exams use 1. 0 = 1 credit per exam.</div></div>
         <div class="field"><label for="sCur">Currency</label><input type="text" id="sCur" value="${esc(s.currency)}" maxlength="3" style="text-transform:uppercase;max-width:120px"><div class="hint">PHP, USD …</div></div></div>
       <h3 class="settings-h">Payment methods</h3>
       <label class="check" style="margin-bottom:8px"><input type="checkbox" id="sPayOn"${s.paymentsEnabled ? ' checked' : ''}> <b>Show payment options to teachers</b> (Buy credits)</label>
@@ -361,7 +365,7 @@
     }).catch(() => {});
     $('#sSave').onclick = async () => {
       await api('/admin/settings', { siteName: $('#sName').value, timeZone: $('#sTz').value, teacherSignup: $('#sTeachMode').value !== 'closed', teacherApproval: $('#sTeachMode').value === 'approval', studentSignup: $('#sStud').checked, signupCredits: $('#sWelcome').value,
-        paymentsEnabled: $('#sPayOn').checked, creditPackages: $('#sPack').value, currency: $('#sCur').value, bankEnabled: $('#sBankOn').checked, bankDetails: $('#sBank').value,
+        paymentsEnabled: $('#sPayOn').checked, creditPackages: $('#sPack').value, passPackages: $('#sPass').value, creditMinutes: $('#sCreditMin').value, currency: $('#sCur').value, bankEnabled: $('#sBankOn').checked, bankDetails: $('#sBank').value,
         paymongoEnabled: $('#sPmOn').checked, paymongoMethods: $('#sPmMethods').value,
         businessName: $('#sBizName').value, businessEmail: $('#sBizEmail').value, businessAddress: $('#sBizAddr').value, businessPhone: $('#sBizPhone').value, refundDays: $('#sRefundDays').value,
         paypalEnabled: $('#sPpOn').checked, paypalLink: $('#sPpLink').value, otherEnabled: $('#sOtherOn').checked,

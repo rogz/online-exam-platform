@@ -16,6 +16,13 @@ const PAGES = [
   ['refunds', 'Refund, Return and Cancellation Policy'],
 ];
 
+const passes = (s) => parsePackages(s.passPackages).map((p) => ({ days: p.credits, price: p.price }));
+const rule = (s) => {
+  const m = Number(s.creditMinutes) || 0;
+  return m ? '1 credit for every ' + m + ' minutes of exam time (rounded up: a ' + m * 2 + '-minute exam uses 2 credits); exams without a time limit and paper exams use 1 credit. Editing an exam later is free unless its time limit is made longer; then only the difference is used.'
+    : '1 credit per exam. Editing and re-publishing it later is free.';
+};
+
 function contactHtml(s) {
   const bits = [];
   if (s.businessEmail) bits.push('Email: <a href="mailto:' + esc(s.businessEmail) + '">' + esc(s.businessEmail) + '</a>');
@@ -39,7 +46,8 @@ function body(id, s) {
 <ul>
 <li><b>Student accounts</b>: free. Students join their teachers' classes and take exams.</li>
 <li><b>Teacher accounts</b>: free to create. Teachers build question banks, classes and exams for free.</li>
-<li><b>Exam credits</b> (paid): 1 credit publishes 1 exam to students. Editing and re-publishing that exam later is free. Credits are prepaid, one-time purchases. See <a href="/pricing">Pricing</a>.</li>
+<li><b>Exam credits</b> (paid): used when a teacher publishes an exam to students: ${esc(rule(s))} Credits are prepaid, one-time purchases. See <a href="/pricing">Pricing</a>.</li>
+${passes(s).length ? '<li><b>Day passes</b> (paid): unlimited exam publishing for 1 or more days. One-time purchases.</li>' : ''}
 <li><b>Access periods</b>: days of full access, given by the administrator with an access code (for example for a school).</li>
 </ul>
 <p>Features include automatic grading, timed and scheduled exams, random question sets, printed-paper exams with answer key-in, and integrity checks during online exams (tab switching, camera and device checks).</p>
@@ -50,10 +58,12 @@ function body(id, s) {
 <table class="prices"><thead><tr><th>What</th><th>Price</th></tr></thead><tbody>
 <tr><td>Student account</td><td><b>Free</b></td></tr>
 <tr><td>Teacher account (build question banks, classes and exams)</td><td><b>Free</b>${Number(s.signupCredits) > 0 ? '<br><span class="muted">includes ' + Number(s.signupCredits) + ' free credit' + (Number(s.signupCredits) === 1 ? '' : 's') + ' when you sign up</span>' : ''}</td></tr>
-${packs.map((p) => `<tr><td>${p.credits} exam credit${p.credits === 1 ? '' : 's'}</td><td><b>${php ? peso(p.price) : esc(s.currency) + ' ' + p.price}</b><br><span class="muted">${php ? peso(Math.round(p.price / p.credits * 100) / 100) : ''} per exam</span></td></tr>`).join('\n')}
+${packs.map((p) => `<tr><td>${p.credits} exam credit${p.credits === 1 ? '' : 's'}</td><td><b>${php ? peso(p.price) : esc(s.currency) + ' ' + p.price}</b><br><span class="muted">${php ? peso(Math.round(p.price / p.credits * 100) / 100) : ''} per credit</span></td></tr>`).join('\n')}
+${passes(s).map((p) => `<tr><td>${p.days === 1 ? '1-day pass' : p.days + '-day pass'}: unlimited exams for ${p.days === 1 ? '24 hours' : p.days + ' days'}</td><td><b>${php ? peso(p.price) : esc(s.currency) + ' ' + p.price}</b></td></tr>`).join('\n')}
 </tbody></table>
-<p><b>1 credit = publish 1 exam.</b> Editing and re-publishing an exam you already published is free, and so are its results, grading and printing. Credits do not expire.</p>
-<p><b>One-time payments only.</b> Credits are bought one package at a time. There is no subscription and nothing is charged automatically.</p>
+<p><b>How credits are used:</b> ${esc(rule(s))} You cannot publish without enough credits. Results, grading and printing are free. Credits do not expire.</p>
+${passes(s).length ? '<p><b>Day pass:</b> publish as many exams as you like while the pass lasts (a 1-day pass lasts 24 hours from when it is added). Exams published during the pass stay published after it ends.</p>' : ''}
+<p><b>One-time payments only.</b> Credits and day passes are bought one at a time. There is no subscription and nothing is charged automatically.</p>
 <p>Pay with GCash, Maya, debit or credit card, or QR Ph through our payment partner PayMongo, or by the other methods shown in your account. Credits are added to your account as soon as the payment is confirmed.</p>
 <p>See also the <a href="/refunds">Refund, Return and Cancellation Policy</a>.</p>`;
 

@@ -435,8 +435,17 @@ fs.mkdirSync(SHOTS, { recursive: true });
   await t2.click('a[href="#exams"]'); await t2.click('a[href="#exam/new"]'); await t2.waitForSelector('#pRows [data-q]');
   await classicSecurity(t2);
   await t2.fill('#eTitle', 'Physics quiz'); await t2.check('#pAll');
-  await t2.click('#pubBtn');
-  ok(await toastSays(t2, 'access code or 1 credit'), 'publishing without credits is refused');
+  await t2.fill('#eLimit', '60'); await t2.dispatchEvent('#eLimit', 'input');
+  ok(await t2.isDisabled('#pubBtn') && await t2.isVisible('#pubHint:has-text("Publishing costs 2 credits")') && await t2.isVisible('#pubHint:has-text("Not enough credits")'),
+    'the editor shows the cost (60 minutes = 2 credits) and Publish is off without enough credits');
+  await t2.fill('#eLimit', '25'); await t2.dispatchEvent('#eLimit', 'input');
+  ok(await t2.isVisible('#pubHint:has-text("Publishing costs 1 credit")'), 'a 25-minute quiz costs 1 credit');
+  await t2.fill('#eLimit', '60'); await t2.dispatchEvent('#eLimit', 'input');
+  await t2.click('#saveBtn'); await toastSays(t2, 'Saved'); await t2.waitForURL(/#exam\/[0-9a-f-]{36}/);
+  const noCred = await t2.evaluate(async () => { const id = location.hash.split('/')[1];
+    return (await (await fetch('/api/teacher/exams/' + id, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify({ publish: true }) })).json()); });
+  ok(!noCred.ok && noCred.code === 'NO_CREDITS' && /needs 2 credits/.test(noCred.error), 'the server refuses to publish without enough credits');
+  await t2.waitForSelector('#pubHint a[href="#account"]'); await t2.click('#pubHint a[href="#account"]');
   await t2.waitForURL(/#account/);
   await t2.waitForSelector('#askSend');
   ok(await t2.isVisible('#askPanel') && await t2.isHidden('#buyPanel'), 'payments hidden: teacher sees "Request an access code"');
@@ -455,9 +464,18 @@ fs.mkdirSync(SHOTS, { recursive: true });
   await t2.click('a[href^="#exam/"]:has-text("Edit")');
   await t2.waitForSelector('#pubBtn');
   await t2.click('#pubBtn');
-  ok(await toastSays(t2, '1 credit used'), 'publishing uses 1 credit');
+  ok(await toastSays(t2, '2 credits used'), 'publishing a 60-minute exam uses 2 credits');
   const pedro = await dbOne(`SELECT credits FROM users WHERE email = 'pedro@school.edu'`);
-  ok(pedro.credits === 9, 'teacher has 9 credits left');
+  ok(pedro.credits === 8, 'teacher has 8 credits left');
+  await t2.waitForSelector('#pubHint:has-text("Paid for")');
+  await t2.fill('#eLimit', '90'); await t2.dispatchEvent('#eLimit', 'input');
+  ok(await t2.isVisible('#pubHint:has-text("1 credit more")'), 'making the published exam longer shows the extra cost');
+  await t2.click('#saveBtn');
+  ok(await toastSays(t2, '1 more credit used'), 'saving it 90 minutes long uses 1 more credit');
+  ok((await dbOne(`SELECT credits FROM users WHERE email = 'pedro@school.edu'`)).credits === 7, 'teacher has 7 credits left');
+  await t2.waitForSelector('#pubHint:has-text("Paid for")');
+  await t2.fill('#eLimit', '60'); await t2.dispatchEvent('#eLimit', 'input'); await t2.click('#saveBtn'); await toastSays(t2, 'Saved');
+  ok((await dbOne(`SELECT credits FROM users WHERE email = 'pedro@school.edu'`)).credits === 7, 'a shorter time limit costs nothing (and gives nothing back)');
 
   // ── Payment methods: bank transfer with a receipt picture ──
   await admin.goto(BASE + '/admin#settings');
@@ -623,11 +641,26 @@ fs.mkdirSync(SHOTS, { recursive: true });
   const c3 = await tapi('/api/teacher/paymongo/confirm', {});
   const held3 = await dbOne(`SELECT status FROM credit_requests WHERE reference = $1`, ['pay_' + id3]);
   ok(c3.held === 1 && held3 && held3.status === 'pending' && await credOf() === pmBefore + 40, 'a PayMongo amount that does not match is held for the admin');
+  // a day pass: unlimited publishing for 24 hours
+  await t2.goto(BASE + '/teacher#classes'); await t2.goto(BASE + '/teacher#account'); await t2.reload(); await t2.waitForSelector('.methods');
+  await t2.click('label.pack:has(input[value="d1"])');
+  await t2.click('.method:has-text("GCash, Maya or card")');
+  ok(await t2.isVisible('#pmPay:has-text("₱49")') && await t2.isVisible('.due:has-text("1-day pass")'), 'teacher can buy a 1-day pass for ₱49');
+  await t2.click('#pmPay');
+  ok(await toastSays(t2, '1-day pass is on'), 'after paying, the day pass is on');
+  const passLast = Object.values(sessions).pop();
+  const until = (await dbOne(`SELECT teacher_until FROM users WHERE email = 'pedro@school.edu'`)).teacher_until;
+  ok(passLast.line_items[0].amount === 4900 && /1-day pass/.test(passLast.line_items[0].name) && until && new Date(until) - Date.now() > 23.9 * 3600000,
+    'PayMongo was asked for ₱49.00 for a 1-day pass, which lasts 24 hours');
+  await t2.goto(BASE + '/teacher#exam/new'); await t2.waitForSelector('#pubHint:has-text("Day pass")');
+  ok(!(await t2.isDisabled('#pubBtn')), 'with a day pass the editor says publishing is free');
+  await dbOne(`UPDATE users SET teacher_until = NULL WHERE email = 'pedro@school.edu' RETURNING id`);
   pm.close();
   ['PAYMONGO_SECRET_KEY', 'PAYMONGO_API_BASE'].forEach((k) => delete process.env[k]);
 
   // ── Policy pages (asked for by payment providers) ──
   const pol = await student.evaluate(async () => Promise.all(['/about', '/pricing', '/terms', '/privacy', '/refunds'].map(async (u) => { const r = await fetch(u); return r.status + ' ' + (await r.text()); })));
+  ok(pol[1].includes('1-day pass') && pol[1].includes('30 minutes of exam time'), 'Pricing shows the day passes and 1 credit per 30 minutes');
   ok(pol.every((x) => x.startsWith('200 ')) && pol[1].includes('₱250') && pol[1].includes('Free') && pol[4].includes('recurring payments') && pol[3].includes('10173') && pol[0].includes('hello@example.com'),
     'About, Pricing (in PHP), Terms, Privacy and Refunds pages are public');
   await student.goto(BASE + '/pricing'); await shot(student, '14b-pricing');

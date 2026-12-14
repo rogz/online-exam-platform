@@ -11,7 +11,7 @@ const router = express.Router();
 
 router.get('/me', async (req, res) => {
   const s = await getSettings();
-  res.json({ ok: true, user: auth.publicUser(req.user), site: { name: s.siteName, teacherSignup: s.teacherSignup, teacherApproval: !!(s.teacherSignup && s.teacherApproval), studentSignup: s.studentSignup, signupCredits: Number(s.signupCredits) || 0, passwordEmail: require('../mailer').enabled() } });
+  res.json({ ok: true, user: auth.publicUser(req.user), site: { name: s.siteName, teacherSignup: s.teacherSignup, teacherApproval: !!(s.teacherSignup && s.teacherApproval), studentSignup: s.studentSignup, signupCredits: Number(s.signupCredits) || 0, creditMinutes: Number(s.creditMinutes) || 0, passwordEmail: require('../mailer').enabled() } });
 });
 
 // "I'm not a robot": a small puzzle for the sign-up form (no database, no outside service)

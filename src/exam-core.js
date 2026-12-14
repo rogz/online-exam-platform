@@ -687,7 +687,19 @@ function deviceAllowed(allowed, device) {
   return device === 'computer';
 }
 
+/**
+ * Credits to publish an exam: 1 for every `perMin` minutes of time limit, rounded up (at least 1).
+ * Exams without a time limit and paper exams cost 1. perMin 0 = always 1 credit per exam.
+ * Mirrored in public/assets/teacher.js (examCost).
+ */
+function examCost(limitMin, paper, perMin) {
+  const m = Number(limitMin) || 0, p = Number(perMin) || 0;
+  if (paper || m <= 0 || p <= 0) return 1;
+  return Math.max(1, Math.ceil(m / p - 1e-9));
+}
+
 module.exports = {
+  examCost,
   FOCUS_EVENTS, isVirtualCamera,
   STATUS, VIOLATION_LABELS, WARNABLE_EVENTS, PING_SLACK_MS, MAX_IMAGE_BYTES, DEFAULT_OPTIONS,
   examOptions, examConfig, questionFromRow, windowStatus,

@@ -158,7 +158,7 @@ teacher.get('/exams/:id/papers/content', async (req, res) => {
   pool.forEach((q) => { if (questions[q.id] && q.type === 'MC') questions[q.id].choices = q.choices.map((t, i) => ({ key: String(i), text: t })); });
   res.json({ ok: true,
     exam: { id: x.id, title: x.title, instructions: x.instructions, className: x.class_name, section: x.class_section || '', teacher: x.teacher_name,
-      date: x.start_at, parts: exam.options.parts, workSpace: exam.options.paperWorkSpace, essaySpace: exam.options.paperEssaySpace, twoSided: exam.options.paperTwoSided },
+      date: x.start_at, parts: exam.options.parts, workSpace: exam.options.paperWorkSpace, essaySpace: exam.options.paperEssaySpace, twoSided: exam.options.paperTwoSided, format: exam.options.paperFormat },
     questions, papers: list });
 });
 

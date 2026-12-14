@@ -66,6 +66,24 @@
 .ewp.pp-cover .pp-rcpt div{flex:1}
 .ewp.pp-cover .pp-rcpt .pp-line{border-bottom:1px solid #111;height:26px}
 .ewp.pp-cover .pp-stop{margin-top:22px;border:2px solid #111;padding:12px;text-align:center;font-size:17px;font-weight:700;letter-spacing:.3px}
+.ewp.pp-c{padding:34px 40px 28px;font-size:13px;line-height:1.34}
+.ewp.pp-c .pp-ph{margin-bottom:7px;font-size:12px}
+.ewp.pp-c .pp-pf{margin-top:5px;padding-top:2px;font-size:10.5px;align-items:center}
+.ewp.pp-c .pp-sig{min-width:160px}.ewp.pp-c .pp-sig div{height:16px}
+.ewp.pp-c .pp-blk{margin-bottom:7px}
+.ewp.pp-c .pp-obj{grid-template-columns:105px 26px minmax(0,1fr)}
+.ewp.pp-c .pp-ans{height:18px}
+.ewp.pp-c .pp-ch{margin-top:2px;gap:0 14px}
+.ewp.pp-c .pp-part{font-size:14.5px;margin:2px 0 1px}
+.ewp.pp-c .pp-pins{margin-bottom:5px;font-size:12.5px}
+.ewp .pp-ch.pp-four{grid-template-columns:repeat(4,minmax(0,1fr))}
+.ewp .pp-chead{border:1.5px solid #111;border-radius:4px;padding:7px 10px;margin-bottom:10px;font-size:12.5px}
+.ewp .pp-chead .pp-ct{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.ewp .pp-chead h1{font-size:17px;margin:0;line-height:1.2}
+.ewp .pp-chead .pp-cr{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) auto;gap:4px 16px;margin-top:5px;align-items:end}
+.ewp .pp-chead .pp-cr b{font-size:13.5px}
+.ewp .pp-chead .pp-fill{display:inline-block;border-bottom:1px solid #111;min-width:70px;height:15px;vertical-align:bottom}
+.ewp .pp-chead .pp-ci{margin-top:5px;padding-top:4px;border-top:1px solid #bbb;white-space:pre-wrap}
 .ewp.pp-blank{display:flex;align-items:center;justify-content:center;color:#888;font-size:13px;font-style:italic}
 .ewl{box-sizing:border-box;width:${W}px;min-height:${H}px;padding:${M}px;background:#fff;color:#111;font:13px/1.35 Arial,Helvetica,sans-serif}
 .ewl h1{font-size:19px;margin:0 0 2px}
@@ -116,8 +134,9 @@
       body.appendChild(t);
       if (q.image) body.appendChild(qImg(q));
       if (q.type === 'MC') {
-        const long = q.choices.some((c) => String(c.text).length > 38);
-        const ch = el('div', 'pp-ch' + (long ? ' one' : ''));
+        const len = Math.max(...q.choices.map((c) => String(c.text).replace(/\$/g, '').length));
+        const four = ex.format === 'compact' && q.choices.length <= 4 && len <= 18 && !q.choices.some((c) => /\$/.test(c.text) && String(c.text).length > 24);
+        const ch = el('div', 'pp-ch' + (len > 38 ? ' pp-one' : four ? ' pp-four' : ''));
         q.choices.forEach((c, i) => { const s = el('span', '', '<b>' + String.fromCharCode(65 + i) + '.</b>'); const v = el('span'); EWQ.setText(v, c.text); s.appendChild(v); ch.appendChild(s); });
         body.appendChild(ch);
       }
@@ -186,8 +205,21 @@
     return pg;
   }
 
+  /** Compact format: the top of page 1 instead of a cover page. */
+  function compactHead(ex, paper, items) {
+    const total = items.reduce((s, q) => s + (q.bonus ? 0 : Number(q.points) || 0), 0);
+    const date = ex.date ? new Date(ex.date).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }) : '';
+    const ins = String(ex.instructions || '').split(/\n/).map((x) => x.trim().replace(/^[-•*]\s*/, '')).filter(Boolean).join(' · ');
+    const h = el('div', 'pp-blk pp-chead');
+    h.innerHTML = `<div class="pp-ct"><h1>${esc(ex.title)}</h1><span>${esc(ex.className)}${ex.section ? ' — ' + esc(ex.section) : ''}${date ? ' · ' + esc(date) : ''}</span></div>
+      <div class="pp-cr"><span>${paper.set ? '<b>Set ' + esc(paper.set) + '</b>' : ''}</span>
+        <span>Score: <span class="pp-fill"></span> / ${total}</span><span>Receipt code: <span class="pp-fill" style="min-width:90px"></span></span></div>
+      <div class="pp-ci">${esc(ins || 'Answer on this paper. When you are done, key in your answers with the code at the top right of this page.')} This paper has <b class="pp-npages">1</b> page<span class="pp-npl">s</span>.</div>`;
+    return h;
+  }
+
   /** Splits a problem (in the page, so it can be measured) into [the part that fits in `avail` px, the rest], or null. */
-  function splitProb(b, avail) {
+  function splitProb(b, avail, enough) {
     const bls = b.querySelector('.pp-bls');
     if (!b.classList.contains('pp-kprob') || !bls || avail < 120) return null;
     const rows = Array.from(bls.children), work = b.querySelector('.pp-work'), hasPic = !!b.querySelector('img.pp-qi');
@@ -204,6 +236,9 @@
       b.replaceWith(p1);
       const h1 = p1.offsetHeight;
       if (h1 > avail) { p1.replaceWith(b); continue; }
+      if (k === rows.length && work && avail - h1 >= Math.max(100, (enough || 0.75) * Number(work.dataset.space || 0))) {
+        p1.appendChild(work); work.style.minHeight = '60px'; return [p1, null]; // nearly the space asked for: the solution stays here (the rest of the page)
+      }
       if (work && avail - h1 >= 100) { // the room left on this page is space for the solution too
         const w = el('div', 'pp-work', '<span>Solution</span>'); w.style.minHeight = '60px'; w.dataset.space = '1'; p1.appendChild(w);
       }
@@ -239,7 +274,9 @@
       blocks.push(b);
     });
     // measure the room on a page
-    const probe = el('div', 'ewp'); probe.append(header(ex, paper, 1, 1), el('div', 'pp-bd'), footer(ex, paper, 1, 1));
+    const compact = ex.format === 'compact', GAP = compact ? 7 : 10, ENOUGH = compact ? 0.5 : 0.75, PG = compact ? 'ewp pp-c' : 'ewp';
+    if (compact) blocks.unshift(compactHead(ex, paper, items));
+    const probe = el('div', PG); probe.append(header(ex, paper, 1, 1), el('div', 'pp-bd'), footer(ex, paper, 1, 1));
     host.appendChild(probe);
     const room = probe.querySelector('.pp-bd').clientHeight;
     const pages = [];
@@ -250,7 +287,7 @@
     while (queue.length) {
       const b = queue.shift();
       page.appendChild(b);
-      let h = b.offsetHeight + 10;
+      let h = b.offsetHeight + GAP;
       const sp = b.querySelector('[data-space]');
       if (sp && Number(sp.dataset.space) >= 2000) { // a full page of space: a page of its own
         if (page.children.length > 1) { page.removeChild(b); newPage(); page.appendChild(b); }
@@ -258,9 +295,9 @@
       }
       if (used + h > room) {
         // a problem that doesn't fit: the question (and its picture) stays here with the answer lines that fit; the rest continues on the next page
-        let parts = splitProb(b, room - used - 10);
-        if (!parts && page.children.length > 1) { page.removeChild(b); newPage(); page.appendChild(b); h = b.offsetHeight + 10; if (h > room) parts = splitProb(b, room - 10); }
-        if (parts) { used += parts[0].offsetHeight + 10; queue.unshift(parts[1]); newPage(); continue; }
+        let parts = splitProb(b, room - used - GAP, ENOUGH);
+        if (!parts && page.children.length > 1) { page.removeChild(b); newPage(); page.appendChild(b); h = b.offsetHeight + GAP; if (h > room) parts = splitProb(b, room - GAP, ENOUGH); }
+        if (parts) { used += parts[0].offsetHeight + GAP; if (parts[1]) queue.unshift(parts[1]); newPage(); continue; }
       }
       if (h > room) { // taller than a page: shrink it to fit
         const s = Math.max(0.5, room / h); b.style.zoom = s; h = room;
@@ -272,6 +309,12 @@
     pages.forEach((pg) => { const last = pg.lastElementChild; if (last && last.querySelector('[data-space]')) last.classList.add('pp-grow'); });
     probe.remove();
     // two-sided printing: the back of the cover stays blank, so no question shows before the start
+    if (compact) { // no cover page: page 1 starts with the short header
+      const n = pages.length;
+      pages[0].querySelectorAll('.pp-npages').forEach((e) => { e.textContent = n; });
+      pages[0].querySelectorAll('.pp-npl').forEach((e) => { e.textContent = n === 1 ? '' : 's'; });
+      return pages.map((bd, i) => { const pg = el('div', PG); pg.append(header(ex, paper, i + 1, n), bd, footer(ex, paper, i + 1, n)); return pg; });
+    }
     const skip = ex.twoSided ? 1 : 0;
     const total = pages.length + 1 + skip;
     const out = [cover(ex, paper, items, total)];

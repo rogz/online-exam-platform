@@ -743,6 +743,10 @@
               <span class="hint">Each student gets their own printed paper with a code (Results → Papers). When done, they key in their answers on a laptop with that code: no camera checks, just a photo (and, if you like, a time limit).</span></span></label>
           </div>
           <div id="paperMore" class="offlinebox"${net === 'PAPER' ? '' : ' hidden'}>
+            <div class="field"><label for="oFormat">Paper format</label><select id="oFormat">
+              <option value="standard"${o.paperFormat !== 'compact' ? ' selected' : ''}>Standard: a cover page (instructions, score box), then the questions</option>
+              <option value="compact"${o.paperFormat === 'compact' ? ' selected' : ''}>Compact, saves paper: no cover page, smaller print, questions start on page 1</option></select>
+              <div class="hint">Compact suits short quizzes: the name, code and score are in a small box at the top of page 1, and short choices go side by side.</div></div>
             <div class="grid2">
               <div class="field"><label for="oWork">Space under each problem <span class="muted">(questions with 2+ blanks)</span></label><select id="oWork">${opt('none', o.paperWorkSpace || 'half', 'None')}${opt('quarter', o.paperWorkSpace || 'half', 'A quarter page')}${opt('half', o.paperWorkSpace || 'half', 'Half a page')}${opt('full', o.paperWorkSpace || 'half', 'A full page')}</select></div>
               <div class="field"><label for="oEssay">Lines for each essay</label><select id="oEssay">${opt('quarter', o.paperEssaySpace || 'half', 'A quarter page')}${opt('half', o.paperEssaySpace || 'half', 'Half a page')}${opt('full', o.paperEssaySpace || 'half', 'A full page')}</select></div></div>
@@ -1083,7 +1087,7 @@
         randomSnapshots: $('#oRandSnap').checked && $('#eFace').value === 'ALWAYS', snapshotsPerHour: $('#oSnapHour').value,
         keepGoingOffline: ($('input[name=eNet]:checked') || {}).value !== 'STRICT', offlineSubmitMinutes: $('#oOfflineMin').value, showRank: $('#oRank').checked,
         offlineMode: ($('input[name=eNet]:checked') || {}).value === 'OFFLINE',
-        paperMode: ($('input[name=eNet]:checked') || {}).value === 'PAPER', paperWorkSpace: $('#oWork').value, paperEssaySpace: $('#oEssay').value, paperPhoto: $('#oPhoto').checked, paperTwoSided: $('#oTwoSided').checked, paperSets: Number($('#oSets').value) || 0, paperHideSet: $('#oHideSet').checked,
+        paperMode: ($('input[name=eNet]:checked') || {}).value === 'PAPER', paperWorkSpace: $('#oWork').value, paperEssaySpace: $('#oEssay').value, paperPhoto: $('#oPhoto').checked, paperTwoSided: $('#oTwoSided').checked, paperFormat: $('#oFormat').value, paperSets: Number($('#oSets').value) || 0, paperHideSet: $('#oHideSet').checked,
         paperFlagLeave: $('#oKeyLeave').checked, paperStationOnly: $('#oKeyStation').checked, paperKeyinMinutes: Number($('#oKeyMin').value) || 0, paperTypeEssays: $('#oKeyEssay').checked,
         securityLevel: secLevel, requireSEB: $('#oSEB').checked, requireFullscreen: $('#oFs').checked,
         handsCamera: $('#oHands').checked && $('#eFace').value === 'ALWAYS', faceChecks: $('#oFaceChecks').checked, blockVirtualCamera: $('#oVirt').checked,

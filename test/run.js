@@ -2190,6 +2190,16 @@ fs.mkdirSync(SHOTS, { recursive: true });
       h2.remove();
       return { pages: pgs.length, worst: Math.max(...over, ...over2), cont, pages2: p2.length };
     }, anaX);
+    const cmp = await ana.evaluate(async (id) => {
+      const c = await (await fetch('/api/teacher/exams/' + id + '/papers/content')).json();
+      const h = document.createElement('div'); h.style.cssText = 'position:absolute;left:-20000px;top:0'; document.body.appendChild(h);
+      const std = EWPaper.layout(c, c.papers[0], h).length;
+      const pgs = EWPaper.layout(Object.assign({}, c, { exam: Object.assign({}, c.exam, { format: 'compact' }) }), c.papers[0], h); pgs.forEach((p) => h.appendChild(p));
+      const r = { std, n: pgs.length, head: !!pgs[0].querySelector('.pp-chead'), first: pgs[0].textContent, code: pgs.every((p) => p.textContent.includes(c.papers[0].code)),
+        over: Math.max(...pgs.map((p) => p.querySelector('.pp-bd').lastElementChild.getBoundingClientRect().bottom - p.querySelector('.pp-pf').getBoundingClientRect().top)) };
+      h.remove(); return r;
+    }, anaX);
+    ok(cmp.head && cmp.n < cmp.std && !/Do not turn/.test(cmp.first) && /Score:/.test(cmp.first) && cmp.code && cmp.over <= 0, 'compact paper format: no cover page, short header with score box on page 1, fewer pages (' + cmp.n + ' instead of ' + cmp.std + ')');
     ok(fits.cont > 0, 'a problem that does not fit at the bottom of a page continues on the next page (' + fits.cont + ' continued, ' + fits.pages2 + ' pages)');
     ok(fits.worst <= 0, 'paper pages with large pictures: nothing runs over the page footer (' + fits.pages + ' pages, closest ' + Math.round(fits.worst) + ' px)');
     await ana.evaluate(() => document.getElementById('paperLook').remove());

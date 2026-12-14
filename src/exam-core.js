@@ -65,6 +65,7 @@ const DEFAULT_OPTIONS = {
   paperSets: 0,            // paper: 0 = every student gets a different paper; 2–10 = fixed sets (Set A, B, C…) dealt at random
   paperHideSet: false,     // paper sets: don't show the set on the papers, printed class list or key-in screen (only the teacher sees it)
   paperTwoSided: false,    // paper: printed on both sides, so the back of the cover page is left blank
+  paperFormat: 'standard', // paper: standard (cover page, then the questions) | compact (no cover: a short header, smaller print, saves paper)
   paperPhoto: true,        // key-in: take a photo of the student before they key in
   paperFlagLeave: true,    // key-in: note each time the student leaves the key-in page (another tab or app); never stops them
   paperStationOnly: false, // key-in only at a key-in station link (not from the students' own accounts)
@@ -166,6 +167,7 @@ function examOptions(raw) {
     paperSets: (() => { const n = Math.round(Number(o.paperSets) || 0); return n >= 2 ? Math.min(10, n) : 0; })(),
     paperHideSet: o.paperHideSet === true,
     paperTwoSided: o.paperTwoSided === true,
+    paperFormat: o.paperFormat === 'compact' ? 'compact' : 'standard',
     paperPhoto: o.paperPhoto !== false,
     paperFlagLeave: o.paperFlagLeave !== false,
     paperStationOnly: o.paperStationOnly === true,

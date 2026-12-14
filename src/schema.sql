@@ -416,3 +416,6 @@ CREATE TABLE IF NOT EXISTS storage_log (
   db_bytes   bigint NOT NULL,
   disk_used  bigint
 );
+-- what the exam's question setup was when a paper (or set) was dealt, to tell the teacher when the papers are out of date
+ALTER TABLE papers ADD COLUMN IF NOT EXISTS deal_fp text;
+ALTER TABLE paper_sets ADD COLUMN IF NOT EXISTS deal_fp text;

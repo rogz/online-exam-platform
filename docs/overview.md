@@ -234,6 +234,11 @@ For departmental exams (several sections of one course, 200+ students): one teac
   *Download all papers* gives a zip with one PDF per student named `Name - CODE.pdf` (`public/assets/paper.js` draws
   the pages in the browser: page → picture → PDF, no server work); also *Print all*, the **class list with codes**
   (print or CSV), one PDF per student and *New paper* (not after keying in).
+  A paper keeps the questions and order it was dealt with (question text, points, format and instructions are read
+  fresh at each download). Each paper and set stores `deal_fp`, a fingerprint of the question setup (questions, picks,
+  parts, order, sets); when the exam's setup changes, the panel warns "N papers are out of date" and **Remake papers**
+  (`POST …/papers {remakeAll}`) deals every paper nobody has opened for keying in again, **keeping the codes**. With
+  sets, the sets are made again only while this is the only section using them and nothing was keyed in.
   Question pictures are loaded and their sizes noted before the pages are laid out (each `<img>` gets its width and
   height), so a picture still loading can't make a problem and its answer lines run over the page footer (fixed Dec 2026).
   To save paper, pictures print at most 75% of the text width (max 248 px high), and a problem with 3 or more answer

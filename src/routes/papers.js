@@ -43,6 +43,21 @@ function paperItems(exam, byId, paper, imageSrc) {
   });
 }
 
+/** The exam's question setup (questions, picks, parts, order): papers dealt with another setup are out of date. */
+const dealFp = (exam) => crypto.createHash('sha256').update(JSON.stringify([exam.questionIds, exam.pickCount, exam.topicCounts, exam.options.typePicks || [],
+  exam.options.parts || [], exam.shuffleQuestions, exam.options.paperSets])).digest('hex').slice(0, 20);
+/** Is this paper (or set) dealt from an older version of the exam's questions? */
+function outdatedFn(exam, pool) {
+  const fp = dealFp(exam), ids = new Set(pool.map((q) => q.id));
+  const n = pool.length ? core.dealPaper(exam, pool, new Map(), new Set(), 'count').questions.length : 0;
+  const allSame = !exam.pickCount && !exam.topicCounts.length && !(exam.options.typePicks || []).length;
+  return (p) => {
+    if (p.deal_fp) return p.deal_fp !== fp;
+    const q = p.question_ids || []; // papers made before the fingerprint: compare the questions
+    return q.some((id) => !ids.has(id)) || q.length !== n || (allSame && q.length !== ids.size);
+  };
+}
+
 // ───────── Teacher: papers, class list, key-in stations ─────────
 
 /** The papers panel: every student of the class with their paper (code) and whether they keyed in. */
@@ -53,11 +68,13 @@ teacher.get('/exams/:id/papers', async (req, res) => {
   const students = await db.many(
     `SELECT u.id, u.name, u.email, u.student_no, p.id AS paper_id, p.code, p.set_label, p.created_at, p.keyed_at,
             (SELECT a.status FROM attempts a WHERE a.paper_id = p.id ORDER BY a.started_at DESC LIMIT 1) AS attempt_status,
-            (SELECT a.id FROM attempts a WHERE a.paper_id = p.id ORDER BY a.started_at DESC LIMIT 1) AS attempt_id
+            (SELECT a.id FROM attempts a WHERE a.paper_id = p.id ORDER BY a.started_at DESC LIMIT 1) AS attempt_id, p.question_ids, p.deal_fp
        FROM enrollments e JOIN users u ON u.id = e.student_id
        LEFT JOIN papers p ON p.exam_id = $2 AND p.student_id = u.id AND NOT p.replaced
       WHERE e.class_id = $1 ORDER BY lower(u.name)`, [x.class_id, x.id]);
   const g = await db.one(`SELECT count(*)::int AS papers, count(DISTINCT exam_id)::int AS sections FROM papers WHERE group_id = $1 AND NOT replaced`, [exam.groupId]);
+  const old = outdatedFn(exam, pool);
+  students.forEach((st) => { st.outdated = !!st.code && !st.keyed_at && !st.attempt_id && old(st); delete st.question_ids; delete st.deal_fp; });
   const cap = core.paperCapacity(exam, pool);
   const setCounts = await db.many(`SELECT set_label AS label, count(*)::int AS n, count(*) FILTER (WHERE exam_id = $2)::int AS mine
       FROM papers WHERE group_id = $1 AND NOT replaced AND set_label IS NOT NULL GROUP BY set_label ORDER BY set_label`, [exam.groupId, x.id]);
@@ -77,6 +94,7 @@ teacher.post('/exams/:id/papers', async (req, res) => {
     await q('SELECT id FROM exams WHERE id = $1 FOR UPDATE', [exam.groupId]); // one section at a time per group
     const pool = await poolOf(q, exam);
     if (!pool.length) throw fail(400, 'BAD_INPUT', 'This exam has no questions yet.');
+    if (b.remakeAll) return remakeAll(q, x, exam, pool);
     if (b.remake) {
       if (!isUuid(b.remake)) throw fail(400, 'BAD_INPUT', 'Student not found.');
       const old = (await q('SELECT * FROM papers WHERE exam_id = $1 AND student_id = $2 AND NOT replaced', [x.id, b.remake])).rows[0];
@@ -101,8 +119,8 @@ teacher.post('/exams/:id/papers', async (req, res) => {
         if (sets.some((st) => st.label === label)) continue;
         const seed = exam.groupId + ':set:' + label;
         const d = core.dealPaper(exam, pool, sUsage, sSeen, seed);
-        const row = { label, seed, question_ids: d.questions.map((qq) => qq.id) };
-        await q('INSERT INTO paper_sets (group_id, label, question_ids, seed) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING', [exam.groupId, label, JSON.stringify(row.question_ids), seed]);
+        const row = { label, seed, question_ids: d.questions.map((qq) => qq.id), deal_fp: dealFp(exam) };
+        await q('INSERT INTO paper_sets (group_id, label, question_ids, seed, deal_fp) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING', [exam.groupId, label, JSON.stringify(row.question_ids), seed, row.deal_fp]);
         sets.push(row);
       }
       sets = sets.filter((st) => st.label.charCodeAt(0) - 65 < nSets).sort((a, b) => a.label.localeCompare(b.label));
@@ -124,8 +142,8 @@ teacher.post('/exams/:id/papers', async (req, res) => {
       for (let i = 0; i < 5; i++) { // codes are unique across the whole site
         const code = newCode();
         if ((await q('SELECT 1 FROM papers WHERE code = $1', [code])).rows.length) continue;
-        await q('INSERT INTO papers (id, code, group_id, exam_id, student_id, question_ids, set_key, set_label, seed) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
-          [id, code, exam.groupId, x.id, s.id, JSON.stringify(d.questions.map((qq) => qq.id)), d.key, st ? st.label : null, st ? st.seed : null]);
+        await q('INSERT INTO papers (id, code, group_id, exam_id, student_id, question_ids, set_key, set_label, seed, deal_fp) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+          [id, code, exam.groupId, x.id, s.id, JSON.stringify(d.questions.map((qq) => qq.id)), d.key, st ? st.label : null, st ? st.seed : null, st ? st.deal_fp || null : dealFp(exam)]);
         if (st) st.n++;
         made++;
         break;
@@ -133,8 +151,50 @@ teacher.post('/exams/:id/papers', async (req, res) => {
     }
     return { made };
   });
-  res.json({ ok: true, made: out.made });
+  res.json(Object.assign({ ok: true }, out));
 });
+
+/** Remake every paper nobody has started keying in, from the exam as it is now. The codes stay the same. */
+async function remakeAll(q, x, exam, pool) {
+  const fp = dealFp(exam);
+  const mine = (await q(`SELECT p.* FROM papers p WHERE p.exam_id = $1 AND NOT p.replaced`, [x.id])).rows;
+  const started = new Set((await q(`SELECT DISTINCT paper_id FROM attempts WHERE paper_id = ANY($1::uuid[])`, [mine.map((p) => p.id)])).rows.map((r) => r.paper_id));
+  const todo = mine.filter((p) => !p.keyed_at && !started.has(p.id)), kept = mine.length - todo.length;
+  if (!todo.length) return { remade: 0, kept };
+  const nSets = exam.options.paperSets;
+  if (nSets) {
+    // the sets belong to every section of the exam: they can be made again only while this is the only section and no one keyed in
+    const others = (await q(`SELECT count(*)::int AS n FROM papers WHERE group_id = $1 AND NOT replaced AND (exam_id <> $2 OR keyed_at IS NOT NULL)`, [exam.groupId, x.id])).rows[0].n;
+    if (others || kept) throw fail(409, 'SETS_IN_USE', 'The sets are already used by other sections or by papers that were keyed in, so they can\'t be made again. Use "New paper" for single students, or Duplicate the exam for a fresh start.');
+    await q('DELETE FROM paper_sets WHERE group_id = $1', [exam.groupId]);
+    const sUsage = new Map(), sSeen = new Set(), sets = [];
+    for (let i = 0; i < nSets; i++) {
+      const label = String.fromCharCode(65 + i), seed = exam.groupId + ':set:' + label + ':' + crypto.randomBytes(3).toString('hex');
+      const d = core.dealPaper(exam, pool, sUsage, sSeen, seed);
+      const ids = d.questions.map((qq) => qq.id);
+      await q('INSERT INTO paper_sets (group_id, label, question_ids, seed, deal_fp) VALUES ($1,$2,$3,$4,$5)', [exam.groupId, label, JSON.stringify(ids), seed, fp]);
+      sets.push({ label, seed, ids, n: 0 });
+    }
+    // each paper keeps its set letter when that set still exists; the others get the set given out least
+    for (const p of todo.sort((a, b) => (a.set_label ? 0 : 1) - (b.set_label ? 0 : 1))) {
+      let st = sets.find((z) => z.label === p.set_label);
+      if (!st) { const least = Math.min(...sets.map((z) => z.n)); const ties = sets.filter((z) => z.n === least); st = ties[crypto.randomInt(ties.length)]; }
+      st.n++;
+      await q('UPDATE papers SET question_ids = $2, set_key = $3, set_label = $4, seed = $5, deal_fp = $6 WHERE id = $1', [p.id, JSON.stringify(st.ids), 'set:' + st.label, st.label, st.seed, fp]);
+    }
+    return { remade: todo.length, kept };
+  }
+  // different papers: deal again, avoiding the versions the other papers of the exam (all sections) already have
+  const todoIds = new Set(todo.map((p) => p.id));
+  const rest = (await q('SELECT id, question_ids, set_key FROM papers WHERE group_id = $1 AND NOT replaced', [exam.groupId])).rows.filter((p) => !todoIds.has(p.id));
+  const usage = new Map(), seen = new Set();
+  rest.forEach((p) => { (p.question_ids || []).forEach((id) => usage.set(id, (usage.get(id) || 0) + 1)); seen.add(p.set_key); });
+  for (const p of todo) {
+    const d = core.dealPaper(exam, pool, usage, seen, p.id);
+    await q('UPDATE papers SET question_ids = $2, set_key = $3, deal_fp = $4 WHERE id = $1', [p.id, JSON.stringify(d.questions.map((qq) => qq.id)), d.key, fp]);
+  }
+  return { remade: todo.length, kept };
+}
 
 /** Everything needed to draw the papers in the browser (print, or one PDF per student). */
 teacher.get('/exams/:id/papers/content', async (req, res) => {

@@ -176,6 +176,7 @@
     const r = await api('/teacher/exams/' + examId + '/papers');
     const have = r.students.filter((x) => x.code), missing = r.students.length - have.length;
     const keyed = have.filter((x) => x.keyed_at).length;
+    const outdated = have.filter((x) => x.outdated).length, remakeable = have.filter((x) => !x.keyed_at && !x.attempt_id).length;
     const g = r.group;
     let capNote = g.capacity == null ? '⚠ Every paper has the <b>same questions</b> (no random set), only shuffled. For different papers, choose "Questions per student" or "pick per topic" in the exam.'
       : g.papers <= g.capacity ? `✓ Different papers: no two students share a question version until ${g.capacity} papers${g.shared ? ' (in all sections together)' : ''}. Papers made so far: ${g.papers}.`
@@ -186,10 +187,12 @@
     }
     el.innerHTML = `<div class="hd"><h3>📝 Papers <span class="muted small">(${have.length} of ${s(r.students.length, 'student')} · ${keyed} keyed in)</span></h3></div><div class="bd">
       <p class="small" style="margin-top:0">${capNote}</p>
+      ${outdated ? `<div class="note warn small" style="margin-bottom:10px">⚠ <b>${s(outdated, 'paper')} ${outdated === 1 ? 'is' : 'are'} out of date:</b> you changed the exam's questions (or the random picks, parts or order) after making ${outdated === 1 ? 'it' : 'them'}. Click <b>Remake papers</b> before you print. The codes stay the same.</div>` : ''}
       <div class="row" style="gap:8px;flex-wrap:wrap">
         ${missing ? `<button type="button" class="btn primary" id="mkPapers">Make papers for ${s(missing, 'student')}</button>` : ''}
         <button type="button" class="btn${missing ? '' : ' primary'}" id="zipPapers"${have.length ? '' : ' disabled'}>⬇ Download all papers (PDF, one per student)</button>
         <button type="button" class="btn" id="printPapers"${have.length ? '' : ' disabled'}>🖨 Print all papers</button>
+        ${remakeable ? `<button type="button" class="btn${outdated ? ' primary' : ''}" id="remakePapers" title="Deal the papers again from the exam as it is now (same codes)">🔄 Remake papers</button>` : ''}
         <button type="button" class="btn" id="classList"${have.length ? '' : ' disabled'}>🖨 Class list with codes</button>
         ${g.sets ? `<button type="button" class="btn" id="setKeys"${have.length ? '' : ' disabled'}>🔑 Answer keys (per set)</button>` : ''}
         <a class="btn" href="/api/teacher/exams/${examId}/papers.csv"${have.length ? '' : ' hidden'}>⬇ Class list (CSV)</a>
@@ -206,6 +209,12 @@
     const content = async (student) => api('/teacher/exams/' + examId + '/papers/content' + (student ? '?student=' + student : ''));
     const busy = async (btn, fn) => { btn.disabled = true; try { await fn(); } catch (e) { toast(e.message, true); } finally { btn.disabled = false; prog.hidden = true; } };
     if ($('#mkPapers', el)) $('#mkPapers', el).onclick = (e) => busy(e.target, async () => { const res = await api('/teacher/exams/' + examId + '/papers', { make: true }); toast(s(res.made, 'paper') + ' made'); papersPanel(el, examId); });
+    if ($('#remakePapers', el)) $('#remakePapers', el).onclick = (e) => busy(e.target, async () => {
+      const kept = have.length - remakeable;
+      if (!(await App.confirmBox('Remake the papers?', `The ${s(remakeable, 'paper')} not keyed in yet ${remakeable === 1 ? 'gets' : 'get'} new questions from the exam as it is now. The codes stay the same.${kept ? ' ' + s(kept, 'paper') + ' already keyed in (or opened for keying in) ' + (kept === 1 ? 'stays' : 'stay') + ' as ' + (kept === 1 ? 'it is' : 'they are') + '.' : ''} Throw away any copies you printed before and print again.`, 'Remake papers'))) return;
+      const res = await api('/teacher/exams/' + examId + '/papers', { remakeAll: true });
+      toast(s(res.remade, 'paper') + ' remade. Download or print them again.'); papersPanel(el, examId);
+    });
     $('#zipPapers', el).onclick = (e) => busy(e.target, async () => {
       prog.hidden = false; prog.textContent = 'Preparing…';
       const n = await EWPaper.zipAll(await content(), (i, t) => { prog.textContent = 'Making the PDF files: ' + i + ' of ' + t + '… (keep this tab open)'; });

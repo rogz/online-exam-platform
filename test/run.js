@@ -2338,6 +2338,27 @@ fs.mkdirSync(SHOTS, { recursive: true });
       await post(student, '/api/keyin', { action: 'submit', code: jp2.code, attemptId: op2.attemptId, answers: { [eids[0]]: 'typed anyway' } });
       const r2 = await dbOne(`SELECT r.student_answer FROM responses r JOIN attempts a ON a.id = r.attempt_id WHERE a.paper_id = $1 AND r.type = 'ESSAY'`, [jp2.id]);
       ok(r2 && !r2.student_answer, 'without the option an essay sent anyway is not taken');
+      // the exam's questions change after the papers were made: the papers show as out of date; Remake papers keeps the codes
+      const ex3 = (await post(teacher, '/api/teacher/exams', { classId: mariaCls.id, title: 'EEE 130 Essay Quiz C', questionIds: eids,
+        startAt: new Date(Date.now() - 3600e3).toISOString(), endAt: new Date(Date.now() + 864e5).toISOString(), options: { paperMode: true, paperPhoto: false } })).exam;
+      await post(teacher, '/api/teacher/exams/' + ex3.id + '/papers', { make: true });
+      const before = await db.many('SELECT id, code FROM papers WHERE exam_id = $1 AND NOT replaced', [ex3.id]);
+      ok(before.length >= 1 && (await get(teacher, '/api/teacher/exams/' + ex3.id + '/papers')).students.every((x) => !x.outdated), 'papers made from the exam as it is are not out of date');
+      const change = async (x, ids) => { const row = await dbOne('SELECT * FROM exams WHERE id = $1', [x.id]);
+        return post(teacher, '/api/teacher/exams/' + x.id, { classId: row.class_id, title: row.title, questionIds: ids, startAt: row.start_at, endAt: row.end_at, options: row.options }); };
+      await change(ex3, [eids[1]]);
+      const nOut = (await get(teacher, '/api/teacher/exams/' + ex3.id + '/papers')).students.filter((x) => x.outdated).length;
+      ok(nOut === before.length, 'after the questions change, the papers show as out of date (' + nOut + ')');
+      await teacher.goto(BASE + '/teacher#results/' + ex3.id); await teacher.waitForSelector('#remakePapers');
+      ok(await teacher.isVisible('#remakePapers.primary') && (await teacher.textContent('body')).includes('out of date'), 'the Papers panel warns and has a Remake papers button');
+      const rm = await post(teacher, '/api/teacher/exams/' + ex3.id + '/papers', { remakeAll: true });
+      const after = await db.many('SELECT id, code, question_ids FROM papers WHERE exam_id = $1 AND NOT replaced', [ex3.id]);
+      ok(rm.remade === before.length && after.length === before.length && after.every((p) => before.some((b) => b.id === p.id && b.code === p.code) && p.question_ids.length === 1 && p.question_ids[0] === eids[1])
+        && (await get(teacher, '/api/teacher/exams/' + ex3.id + '/papers')).students.every((x) => !x.outdated), 'Remake papers: same codes, the exam\'s new questions, no longer out of date');
+      // a paper already keyed in is never changed
+      await change(ex2, [eids[1]]);
+      const rk = await post(teacher, '/api/teacher/exams/' + ex2.id + '/papers', { remakeAll: true });
+      ok(rk.remade === 0 && rk.kept === 1 && (await dbOne('SELECT question_ids FROM papers WHERE id = $1', [jp2.id])).question_ids.length === 2, 'Remake papers leaves a paper already keyed in as it is');
     }
 
     // the author changes the exam: Ana sees the update and takes it

@@ -1489,6 +1489,14 @@ fs.mkdirSync(SHOTS, { recursive: true });
   await teacher.goto(BASE + '/teacher#exam/' + bx.id); await teacher.waitForSelector('#partsBox .partrow');
   ok((await teacher.textContent('#partsBox .partrow:nth-child(3)')).includes('Topics: Bonus') && await teacher.isChecked('[data-pbonus="2"]')
     && (await teacher.textContent('#partsBox .partrow:nth-child(3)')).includes('1 question, 2 points'), 'the exam editor shows the Bonus part: by topic, bonus, 1 question');
+  { // a part that ticks a type but also has a topic the questions don't have (e.g. an old topic): its type still goes there, not to the last part
+    const core = require('../src/exam-core');
+    const ex = { options: { parts: core.normParts([{ title: 'Part I', types: ['MC'], topics: ['Old topic'] }, { title: 'Part II', types: ['FIB'] }, { title: 'Part III', types: ['ESSAY'] },
+      { title: 'Bonus', types: ['TF'], topics: ['Bonus'], bonus: true }]) } };
+    ok(core.partIndex(ex, { type: 'MC', topic: 'Motors' }) === 0 && core.partIndex(ex, { type: 'MC', topic: '' }) === 0 && core.partIndex(ex, { type: 'ESSAY', topic: 'Motors' }) === 2
+      && core.partIndex(ex, { type: 'FIB', topic: 'Motors' }) === 1 && core.partIndex(ex, { type: 'TF', topic: 'Bonus' }) === 3,
+      'MC questions go to the part that ticks MC even when it also has a topic they lack (not to the last part)');
+  }
   await student.goto(BASE + '/exam?id=' + bx.id); await student.waitForSelector('#screen-rules:not([hidden])');
   ok((await student.textContent('#factPoints')).trim() === String(bx.tfPts + bx.fibPts), 'the total points shown to students leave out the bonus');
   await student.check('#agree'); await student.waitForFunction(() => !document.querySelector('#startBtn').disabled); await student.click('#startBtn');

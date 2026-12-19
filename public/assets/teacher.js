@@ -882,7 +882,8 @@
       const present = {}; order.forEach((qid) => { const q = qs.find((y) => y.id === qid); if (q) present[q.type] = (present[q.type] || 0) + 1; });
       const nt = (t) => String(t || '').trim().toLowerCase().replace(/\s+/g, ' ');
       const partOf = (q) => { let i = q.topic ? parts.findIndex((p) => p.topics.length && p.topics.some((t) => nt(t) === nt(q.topic)) && (!p.types.length || p.types.includes(q.type))) : -1;
-        if (i === -1) i = parts.findIndex((p) => !p.topics.length && p.types.includes(q.type)); return i; };
+        if (i === -1) i = parts.findIndex((p) => !p.topics.length && p.types.includes(q.type));
+        if (i === -1) i = parts.findIndex((p) => !p.bonus && p.types.includes(q.type)); return i; };
       const inPart = parts.map(() => ({ n: 0, pts: 0 })); let unplaced = 0;
       order.forEach((qid) => { const q = qs.find((y) => y.id === qid); if (!q) return; const i = partOf(q); if (i === -1) unplaced++; else { inPart[i].n++; inPart[i].pts += q.points; } });
       const selTopics = [...new Set(order.map((qid) => (qs.find((y) => y.id === qid) || {}).topic).filter(Boolean))].sort();
@@ -894,7 +895,7 @@
             <button type="button" class="btn small danger" data-pdel="${i}" title="Remove this part">✕</button></div>
           <div class="row small" style="gap:12px;margin:6px 0 4px 22px">${Object.keys(TYPE_LONG).map((t) => `<label class="check inline"><input type="checkbox" data-part-type="${t}" data-pi="${i}"${p.types.includes(t) ? ' checked' : ''}> ${TYPE_LONG[t]}${present[t] ? ' <span class="muted">(' + present[t] + ')</span>' : ''}</label>`).join('')}</div>
           <div class="small" style="margin:0 0 4px 22px"><details${p.topics.length ? ' open' : ''}><summary style="cursor:pointer">Topics${p.topics.length ? ': <b>' + p.topics.map(esc).join(', ') + '</b>' : ' <span class="muted">(optional: only questions with these topics, e.g. a Bonus topic)</span>'}</summary>
-            <div class="row" style="gap:10px;margin-top:4px">${selTopics.length ? selTopics.map((t) => `<label class="check inline"><input type="checkbox" data-ptopic="${esc(t)}" data-pi="${i}"${p.topics.includes(t) ? ' checked' : ''}> ${esc(t)}</label>`).join('') : '<span class="muted">Select questions with topics first.</span>'}</div></details>
+            <div class="row" style="gap:10px;margin-top:4px">${selTopics.length || p.topics.length ? [...selTopics, ...p.topics.filter((t) => !selTopics.includes(t))].map((t) => `<label class="check inline"><input type="checkbox" data-ptopic="${esc(t)}" data-pi="${i}"${p.topics.includes(t) ? ' checked' : ''}> ${esc(t)}${selTopics.includes(t) ? '' : ' <span class="muted">(no selected question has this topic)</span>'}</label>`).join('') : '<span class="muted">Select questions with topics first.</span>'}</div></details>
             <label class="check inline"><input type="checkbox" data-pbonus="${i}"${p.bonus ? ' checked' : ''}> <b>Bonus</b>: its points are extra (added to the score, not to the total)</label>
             <span class="muted"> · ${inPart[i].n} question${inPart[i].n === 1 ? '' : 's'}, ${Math.round(inPart[i].pts * 100) / 100} point${inPart[i].pts === 1 ? '' : 's'}${p.topics.length ? ' (by topic' + (p.types.length ? ', only the ticked types' : '') + ')' : ''}</span></div>
           <textarea data-pinstr="${i}" rows="1" maxlength="1000" placeholder="Instructions for this part (optional), e.g. Choose the best answer. 1 point each." style="margin-left:22px;width:calc(100% - 22px)">${esc(p.instructions)}</textarea></div>`).join('') +
@@ -1389,7 +1390,8 @@
   // Parts in Results and the answers window: "Part II" from "Part II – Fill in the blank"
   const ROMAN_P = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
   function partShort(title) { const m = /^\s*((?:part|section|test|set)\s+[A-Za-z0-9]{1,5})\b/i.exec(title || ''); return m ? m[1] : title; }
-  const partOfType = (parts, type) => { const i = parts.findIndex((p) => !(p.topics || []).length && p.types.includes(type)); return i === -1 ? parts.length - 1 : i; };
+  const partOfType = (parts, type) => { let i = parts.findIndex((p) => !(p.topics || []).length && p.types.includes(type));
+    if (i === -1) i = parts.findIndex((p) => !p.bonus && p.types.includes(type)); return i === -1 ? parts.length - 1 : i; };
   const partOfResp = (parts, x) => (x.part !== null && x.part !== undefined && x.part < parts.length ? x.part : partOfType(parts, x.type));
   /** The part heading before answer i (when a new part starts there), with that part's score. */
   function respPart(r, i) {

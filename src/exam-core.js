@@ -92,8 +92,8 @@ function normParts(raw) {
   }).filter((p) => p.types.length || p.topics.length).map((p, i) => Object.assign(p, { title: p.title || 'Part ' + ROMAN[i] }));
 }
 /**
- * The part of a question (q: a question, or just its type): a part chosen by its topic first, then by its type;
- * otherwise the last part. -1 when the exam has no parts.
+ * The part of a question (q: a question, or just its type): a part chosen by its topic first, then by its type
+ * (a part with no topics first, then any part that ticks the type and is not a bonus part); otherwise the last part. -1 when the exam has no parts.
  */
 function partIndex(exam, q) {
   const parts = (exam.options && exam.options.parts) || [];
@@ -101,6 +101,8 @@ function partIndex(exam, q) {
   const type = typeof q === 'string' ? q : q.type, topic = typeof q === 'string' ? '' : normTopic(q.topic);
   let i = topic ? parts.findIndex((p) => p.topics.length && p.topics.some((t) => normTopic(t) === topic) && (!p.types.length || p.types.includes(type))) : -1;
   if (i === -1) i = parts.findIndex((p) => !p.topics.length && p.types.includes(type));
+  // a part that ticks this type but also has topics the question doesn't have (not a bonus part): still better than the last part
+  if (i === -1) i = parts.findIndex((p) => !p.bonus && p.types.includes(type));
   return i === -1 ? parts.length - 1 : i;
 }
 /** Bonus question: in a bonus part (its points are extra, not in the total). */

@@ -53,7 +53,8 @@ students. Time zone Asia/Manila. Students often use phones for everything except
   `normParts`/`partIndex`/`byParts` in `src/exam-core.js`: questions ordered part by part, shuffled inside a part, a
   type in no part goes in the last; each student question has `part`; `EWQ.partsOf`/`partHeadEl` in qtext.js draw the
   part heading and restart the numbering on the exam page and the preview; Results/CSV/answers window show a score per
-  part); a part can also take questions **by topic** (`topics`; chosen before the type parts; its ticked types narrow it)
+  part); a part can also take questions **by topic** (`topics`; chosen before the type parts; its ticked types narrow it; a question whose type has no topic-free part goes to
+  a non-bonus part that ticks its type, then to the last part; a saved topic no selected question has is still listed so it can be unticked)
   and be a **bonus** part (`bonus`: points added to the score, not to `max_score`, so a percent can pass 100; owner's
   choice); `responses.part` and `responses.bonus` are saved at grading (scores per part, regrading keeps the bonus out of
   the total); a separate timer per part is not built (maybe later);

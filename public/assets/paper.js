@@ -171,7 +171,7 @@
 
   function header(ex, paper, pageNo, pages) {
     const h = el('div', 'pp-ph');
-    h.innerHTML = `<div>Name: <b>${esc(paper.name)}</b>${paper.studentNo ? ' &nbsp; ID: <b>' + esc(paper.studentNo) + '</b>' : ''}</div><div>${esc(ex.section || ex.className)}${paper.set ? ' · <b>Set ' + esc(paper.set) + '</b>' : ''}</div><div class="pp-code">${esc(paper.code)}</div>`;
+    h.innerHTML = `<div>Name: <b>${esc(String(paper.name || "").toUpperCase())}</b>${paper.studentNo ? ' &nbsp; ID: <b>' + esc(paper.studentNo) + '</b>' : ''}</div><div>${esc(ex.section || ex.className)}${paper.set ? ' · <b>Set ' + esc(paper.set) + '</b>' : ''}</div><div class="pp-code">${esc(paper.code)}</div>`;
     return h;
   }
   function footer(ex, paper, pageNo, pages) {
@@ -193,7 +193,7 @@
     pg.innerHTML = `
       <div class="pp-top"><div><div class="pp-sub">${esc(ex.className)}${ex.section ? ' — ' + esc(ex.section) : ''} · ${esc(ex.teacher)}</div><h1>${esc(ex.title)}</h1><div class="pp-sub">${esc(date)}</div></div>
         <div style="text-align:right"><div class="pp-sub">Paper code</div><div class="pp-bigcode">${esc(paper.code)}</div>${paper.set ? '<div class="pp-setbig">SET ' + esc(paper.set) + '</div>' : ''}</div></div>
-      <div class="pp-stud"><span>Name</span><span class="pp-v">${esc(paper.name)}</span><span>ID number</span><span class="pp-v">${esc(paper.studentNo || ' ')}</span>
+      <div class="pp-stud"><span>Name</span><span class="pp-v">${esc(String(paper.name || "").toUpperCase())}</span><span>ID number</span><span class="pp-v">${esc(paper.studentNo || ' ')}</span>
         <span>Course</span><span class="pp-v">${esc(ex.className)}${ex.section ? ' — ' + esc(ex.section) : ''}</span><span>Code</span><span class="pp-v pp-bigcode" style="font-size:22px">${esc(paper.code)}</span>${paper.set ? '<span>Set</span><span class="pp-v">Set ' + esc(paper.set) + '</span>' : ''}</div>
       <div class="pp-check">✔ Check that this is <b>your</b> paper: your name is above and every page shows the code <b>${esc(paper.code)}</b>. Tell your teacher at once if not.
         This paper has <b>${pages}</b> pages. When you are done, key in your answers with this code.</div>
@@ -494,7 +494,7 @@
       <div class="ewl"><h1>${esc(ex.title)} — class list</h1><div>${esc(ex.className)}${ex.section ? ' — ' + esc(ex.section) : ''} · ${esc(ex.teacher)}${ex.date ? ' · ' + esc(new Date(ex.date).toLocaleDateString()) : ''}</div>
       <p style="margin:8px 0 0">Give each student the paper with their name and code. When they key in their answers, they write the receipt code on their paper and here.</p>
       <table><thead><tr><th>No.</th><th>Name</th><th>ID number</th><th>Paper code</th>${content.papers.some((p) => p.set) ? '<th>Set</th>' : ''}<th>Signature</th><th>Receipt code</th></tr></thead><tbody>
-      ${content.papers.map((p, i) => `<tr><td>${i + 1}</td><td>${esc(p.name)}</td><td>${esc(p.studentNo)}</td><td class="pp-c">${esc(p.code)}</td>${content.papers.some((q) => q.set) ? '<td class="pp-set">' + esc(p.set) + '</td>' : ''}<td style="width:140px"></td><td style="width:100px"></td></tr>`).join('')}
+      ${content.papers.map((p, i) => `<tr><td>${i + 1}</td><td>${esc(String(p.name || "").toUpperCase())}</td><td>${esc(p.studentNo)}</td><td class="pp-c">${esc(p.code)}</td>${content.papers.some((q) => q.set) ? '<td class="pp-set">' + esc(p.set) + '</td>' : ''}<td style="width:140px"></td><td style="width:100px"></td></tr>`).join('')}
       </tbody></table></div></body></html>`);
     w.document.close();
     setTimeout(() => w.print(), 400);

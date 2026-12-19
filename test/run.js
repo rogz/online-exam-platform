@@ -2287,8 +2287,8 @@ fs.mkdirSync(SHOTS, { recursive: true });
         two: (() => { const h2 = document.createElement('div'); document.body.appendChild(h2); const t = EWPaper.layout(Object.assign({}, c, { exam: Object.assign({}, c.exam, { twoSided: true }) }), c.papers[0], h2); h2.remove(); return { n: t.length, back: t[1].textContent }; })() };
     }, anaX);
     await (await ana.$('#paperLook')).screenshot({ path: path.join(SHOTS, '63-paper-pages.png') });
-    ok(look.cover.includes('Rosa Lim') && look.cover.includes('2024-0777') && look.cover.includes(rosaPaper.code) && look.cover.includes('Use black or blue ink'), 'cover page: name, ID number, code, instructions');
-    ok(look.each && look.page2.includes('Rosa Lim') && look.katex > 0 && look.lines === 3 && /\(6 pts\)/.test(look.page2), 'question pages: name and code on each page, math drawn, an answer line per blank with its points');
+    ok(look.cover.includes('ROSA LIM') && look.cover.includes('2024-0777') && look.cover.includes(rosaPaper.code) && look.cover.includes('Use black or blue ink'), 'cover page: name in capitals, ID number, code, instructions');
+    ok(look.each && look.page2.includes('ROSA LIM') && look.katex > 0 && look.lines === 3 && /\(6 pts\)/.test(look.page2), 'question pages: name and code on each page, math drawn, an answer line per blank with its points');
     ok(!/inductor|RL circuit/.test(look.cover) && look.cover.includes('Do not turn this page'), 'the cover page shows no question, only "Do not turn this page until your teacher says to start"');
     ok(look.two.n === look.pages + 1 && /left blank/.test(look.two.back) && !/inductor|RL circuit/.test(look.two.back), 'printing on both sides: the back of the cover is left blank, the questions start on the next sheet');
     // a big picture that has not loaded yet when the pages are measured must not push the answer lines over the footer

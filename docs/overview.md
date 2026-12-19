@@ -262,7 +262,7 @@ For departmental exams (several sections of one course, 200+ students): one teac
   margins, 13 px print, a narrower answer column, and multiple-choice choices of up to 18 characters in 4 columns.
   The name, ID and code stay at the top of every page. Since the questions show on page 1, hand the papers out face down.
   (Also fixed: long choices now really go one per line, `pp-one`.)
-- **The paper** is **long bond paper, 8.5 × 13 in**. Page 1 is a cover with only the name, ID number, course, code,
+- **The paper** is **long bond paper, 8.5 × 13 in**. Page 1 is a cover with only the name (in capitals, like on the class list and each page header), ID number, course, code,
   instructions, the score box, a receipt line and *Do not turn this page until your teacher says to start*: no
   question shows on it. The questions start on page 2; every page has the name, ID and code at the top and
   *Page n of N* + signature at the bottom. Objective items have an answer line on the left; problems have one answer

@@ -352,8 +352,10 @@
     const btn = $('#scanRead'); if (btn) btn.disabled = true;
     const msg = $('#scanMsg'); if (msg) msg.textContent = 'Reading ' + cur.pages.length + ' page' + (cur.pages.length === 1 ? '' : 's') + '… (up to a minute)';
     try {
-      const r = await api({ action: 'read', code: cur.code, attemptId: cur.attemptId, images: cur.pages.map((p) => p.url) });
-      if (!cur) return;
+      const code = cur.code;
+      const r = await withWaits(() => api({ action: 'read', code: cur.code, attemptId: cur.attemptId, images: cur.pages.map((p) => p.url) }),
+        (t) => { const m = $('#scanMsg'); if (m && cur && cur.code === code) m.textContent = t; });
+      if (!cur || cur.code !== code) return;
       Object.assign(cur.answers, r.answers);
       Object.keys(r.answers).forEach((id) => cur.aiIds.add(id)); cur.fillFrom = 'the photo';
       cur.scanNote = '<span class="aitag">Done</span> ' + r.read + ' of ' + r.total + ' answers were read from the photos and filled in below (marked "check it"). <b>Compare each one with the paper</b> and fix any mistake; type the ones left empty.';
@@ -378,10 +380,42 @@
     if (!batch || (!batch.groups.size && !batch.unknown.length)) return up;
     const rows = [...batch.groups.values()].sort((a, b) => String(a.name).localeCompare(String(b.name))).map((g) => `<tr><td><b>${esc(g.name)}</b></td><td class="mono">${esc(g.code)}</td><td>${g.pages.length}${g.row ? ' <span class="aitag">CSV</span>' : ''}</td>
       <td>${g.keyed ? '<span class="aitag" style="background:#e3f4e8;color:#1e7a3c">keyed in ✓</span>' : `<button type="button" class="btn primary small" data-bopen="${esc(g.code)}">Key in</button>`}</td></tr>`).join('');
-    const unk = batch.unknown.map((u, i) => `<div class="thumb wide"><img src="${u.url}" alt="Page without a readable code"><div class="small">${esc(u.label)}${u.seen ? '<br>Code read: ' + esc(u.seen) : ''}</div>
+    const unk = batch.unknown.map((u, i) => `<div class="thumb wide"><img src="${u.url}" alt="Page without a readable code"><div class="small">${esc(u.label)}${u.seen ? '<br>Code read: ' + esc(u.seen) : ''}${u.notRead ? '<br><i>not read yet</i>' : ''}</div>
       <input type="text" data-ucode="${i}" placeholder="Code" maxlength="12" style="width:110px"> <button type="button" class="btn small" data-uadd="${i}">Add to this paper</button></div>`).join('');
     return up + `<table class="review" style="width:100%;border-collapse:collapse;margin-top:12px"><thead><tr><th style="text-align:left">Student</th><th style="text-align:left">Code</th><th style="text-align:left">Pages</th><th></th></tr></thead><tbody>${rows}</tbody></table>
-      ${unk ? `<h3 style="margin:16px 0 6px;font-size:16px">Pages whose code could not be read (${batch.unknown.length})</h3><p class="small muted" style="margin-top:0">Type the code printed on the page to add it to that paper.</p><div class="thumbs">${unk}</div>` : ''}`;
+      ${unk ? `<h3 style="margin:16px 0 6px;font-size:16px">Pages whose code could not be read (${batch.unknown.length})</h3><p class="small muted" style="margin-top:0">Type the code printed on the page to add it to that paper.
+        ${batch.unknown.some((u) => u.notRead) ? ` <button type="button" class="btn small primary" id="retryPages">Try them again (${batch.unknown.filter((u) => u.notRead).length} not read yet)</button>` : ''}</p><div class="thumbs">${unk}</div>` : ''}`;
+  }
+  /** Finds the paper of each page (the code printed on it) and adds it to the list; waits out Google's per-minute limit. */
+  async function sortPages(pages) {
+    const msg = (t) => { batch.msg = t; const m = $('#batchMsg'); if (m) m.innerHTML = t; };
+    const before = batch.groups.size;
+    for (let i = 0; i < pages.length; i++) {
+      msg('Finding the paper code on page ' + (i + 1) + ' of ' + pages.length + '…');
+      try {
+        const r = await withWaits(() => api({ action: 'findcode', image: pages[i].url }), (t) => msg('Page ' + (i + 1) + ' of ' + pages.length + ': ' + esc(t)));
+        if (r.found) {
+          const g = batch.groups.get(r.code) || { code: r.code, name: r.name, keyed: r.keyed, pages: [] };
+          g.pages.push(pages[i]); batch.groups.set(r.code, g);
+        } else batch.unknown.push(Object.assign(pages[i], { seen: r.code || '' }));
+      } catch (x) {
+        pages.slice(i).forEach((pg) => { pg.notRead = true; batch.unknown.push(pg); });
+        batch.msg = '<span style="color:var(--bad,#c0392b)">' + esc(x.message) + '</span><br>The ' + (pages.length - i) + ' page' + (pages.length - i === 1 ? '' : 's') + ' not read yet are listed below: press <b>Try them again</b> later, or type their codes.';
+        codeScreen(); return;
+      }
+    }
+    const added = batch.groups.size - before;
+    batch.msg = pages.length + ' page' + (pages.length === 1 ? '' : 's') + ' sorted' + (added ? ' (' + added + ' new paper' + (added === 1 ? '' : 's') + ')' : '') + '. ' + batch.groups.size + ' paper' + (batch.groups.size === 1 ? '' : 's') + ' in the list. You can upload more files at any time.';
+    codeScreen();
+  }
+  /** Runs a reader call; when Google's per-minute limit is reached, waits a minute and tries again (up to 5 times). */
+  async function withWaits(fn, show) {
+    for (let tries = 0; ; tries++) {
+      try { return await fn(); } catch (x) {
+        if (x.code !== 'READ_LIMIT' || tries >= 5) throw x;
+        for (let s = 60; s > 0; s--) { show('Google\'s free limit per minute was reached; continuing by itself in ' + s + ' s…'); await new Promise((r) => setTimeout(r, 1000)); }
+      }
+    }
   }
   function batchWire() {
     const f = $('#batchFiles');
@@ -391,23 +425,10 @@
       const msg = (t) => { batch.msg = t; const m = $('#batchMsg'); if (m) m.innerHTML = t; };
       let pages;
       try { pages = await filesToPages(files, (t) => msg('Opening ' + esc(t) + '…')); } catch (x) { msg('<span style="color:var(--bad,#c0392b)">' + esc(x.message) + '</span>'); return; }
-      for (let i = 0; i < pages.length; i++) {
-        msg('Finding the paper code on page ' + (i + 1) + ' of ' + pages.length + '…');
-        try {
-          const r = await api({ action: 'findcode', image: pages[i].url });
-          if (r.found) {
-            const g = batch.groups.get(r.code) || { code: r.code, name: r.name, keyed: r.keyed, pages: [] };
-            g.pages.push(pages[i]); batch.groups.set(r.code, g);
-          } else batch.unknown.push(Object.assign(pages[i], { seen: r.code || '' }));
-        } catch (x) {
-          batch.unknown.push(...pages.slice(i));
-          msg('<span style="color:var(--bad,#c0392b)">' + esc(x.message) + '</span> The pages not read yet are listed below; type their codes, or upload them again later.');
-          codeScreen(); return;
-        }
-      }
-      batch.msg = pages.length + ' page' + (pages.length === 1 ? '' : 's') + ' sorted into ' + batch.groups.size + ' paper' + (batch.groups.size === 1 ? '' : 's') + '.';
-      codeScreen();
+      await sortPages(pages);
     };
+    const again = $('#retryPages');
+    if (again) again.onclick = () => { const left = batch.unknown.filter((u) => u.notRead); batch.unknown = batch.unknown.filter((u) => !u.notRead); left.forEach((u) => { delete u.notRead; }); sortPages(left); };
     const cf = $('#csvFile');
     if (cf) cf.onchange = async (e) => {
       const file = e.target.files[0]; if (!file) return;

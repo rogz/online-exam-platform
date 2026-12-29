@@ -522,7 +522,7 @@ keyin.post('/', async (req, res) => {
 /** Runs a reader call; its problems become friendly errors for the page. */
 async function readOrFail(fn) {
   try { return await fn(); } catch (e) {
-    if (e instanceof reader.ReadError) throw fail(503, 'READ_FAILED', e.message);
+    if (e instanceof reader.ReadError) throw fail(e.limit ? 429 : 503, e.limit === 'day' ? 'READ_LIMIT_DAY' : e.limit ? 'READ_LIMIT' : 'READ_FAILED', e.message);
     throw e;
   }
 }

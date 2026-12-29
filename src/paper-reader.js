@@ -86,7 +86,14 @@ async function ask(system, content, maxTokens) {
         switched = true;
         if (next && next !== m) { m = next; continue; }
       }
-      if (res.status === 429) throw note(new ReadError('The free reader has reached its limit for now. Wait a minute and try again (the free plan allows a limited number of pages per minute and per day).'));
+      if (res.status === 429) {
+        // Google's free plan: a few requests per minute and a number per day (the day starts again at midnight Pacific time)
+        const daily = /per ?day|daily/i.test(text);
+        const e = new ReadError(daily ? 'Google\'s free daily limit for reading papers has been reached. It starts again tomorrow (around 3 or 4 pm Philippine time). Until then, type the answers or use the CSV.'
+          : 'Google\'s free limit per minute was reached. Wait a minute and try again.');
+        e.limit = daily ? 'day' : 'minute';
+        throw note(e);
+      }
       throw note(new ReadError('The reader could not read these photos (' + res.status + ': ' + msg.slice(0, 200) + ').'));
     }
     let content2;

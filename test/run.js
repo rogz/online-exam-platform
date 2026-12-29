@@ -2393,9 +2393,18 @@ fs.mkdirSync(SHOTS, { recursive: true });
     await ana.goto(BASE + '/keyin?exam=' + anaX); await ana.waitForSelector('#batchFiles', { state: 'attached' });
     await ana.setInputFiles('#batchFiles', [{ name: 'stack.png', mimeType: 'image/png', buffer: photo }]);
     await ana.waitForSelector('table.review');
-    ok((await ana.textContent('table.review')).includes('Rosa Lim') && (await ana.textContent('table.review')).includes('keyed in ✓') && (await ana.textContent('#batchMsg')).includes('1 page sorted into 1 paper'),
+    ok((await ana.textContent('table.review')).includes('Rosa Lim') && (await ana.textContent('table.review')).includes('keyed in ✓') && (await ana.textContent('#batchMsg')).includes('1 page sorted (1 new paper)'),
       'the teacher uploads scans: the page is sorted to Rosa\'s paper, shown as already keyed in');
     await shot(ana, '65b-keyin-from-scans');
+    // Google's free daily limit: the pages not read wait in the list with "Try them again"; nothing is lost
+    reader.setMock(async () => { const e = new reader.ReadError('Google\'s free daily limit for reading papers has been reached.'); e.limit = 'day'; throw e; });
+    await ana.setInputFiles('#batchFiles', [{ name: 'more1.png', mimeType: 'image/png', buffer: photo }, { name: 'more2.png', mimeType: 'image/png', buffer: photo }]);
+    await ana.waitForSelector('#retryPages');
+    ok((await ana.textContent('#batchMsg')).includes('daily limit') && (await ana.textContent('#retryPages')).includes('2 not read yet') && (await ana.textContent('table.review')).includes('Rosa Lim'),
+      'at the daily limit the upload stops politely: 2 pages wait with "Try them again"; the list so far stays');
+    reader.setMock(async (kind) => ({ code: rosaPaper.code, name: 'ROSA LIM' }));
+    await ana.click('#retryPages'); await ana.waitForFunction(() => !document.querySelector('#retryPages') && /2 pages sorted/.test(document.querySelector('#batchMsg').textContent));
+    ok((await ana.textContent('table.review')).match(/Rosa Lim\s*\S+\s*3/) !== null || (await ana.$$eval('table.review tbody tr td:nth-child(3)', (t) => t[0].textContent.trim())).startsWith('3'), 'later, "Try them again" sorts the waiting pages into the same list (Rosa now has 3 pages)');
     reader.setMock(null);
     // a CSV of answers typed by the teacher: template with every paper and the numbers as printed
     const tpl = await ana.evaluate(async (u) => (await fetch(u)).text(), '/api/teacher/exams/' + anaX + '/papers/answers.csv');

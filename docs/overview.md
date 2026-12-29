@@ -320,6 +320,9 @@ For departmental exams (several sections of one course, 200+ students): one teac
     (JPG/PNG/PDF, any order; PDFs are turned into page images in the browser with pdf.js, `public/vendor/pdfjs/`):
     each page → `action:'findcode'` (AI reads the code printed on every page) → a list of papers with their pages, plus
     pages whose code wasn't readable (type the code to add them). *Key in* opens the paper and reads its pages at once.
+    Uploads can be done in batches: each upload adds to the same list (kept in the page until it is closed). Google's
+    free limits: per minute → the page waits 60 s by itself and continues (up to 5 times, `READ_LIMIT`); per day
+    (resets at midnight Pacific time) → it stops, the pages not read stay listed with **Try them again** (`READ_LIMIT_DAY`).
   - **CSV of answers typed by the teacher** (owner's request: scan/read the papers themselves, least typing, only verify):
     on the same teacher page, *Download the CSV template* (`GET …/papers/answers.csv`: one row per paper with code and
     name, one column per number as printed, e.g. "Part I No. 1", from `reader.labels`; essays only with typed essays) →

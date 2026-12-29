@@ -61,6 +61,15 @@ In **Admin → Site settings**:
 
 Site settings shows whether automatic checkout is on. If a PayPal amount doesn't match the package, the payment is held as a request for you to check. Keep the secret key only in Render; never paste it into chat or into the code.
 
+### Reading paper answers from photos (Google Gemini)
+Students (at the key-in station) and teachers (Results → Papers → **Key in from photos or scans**) can let the site read the answers on photos or scans of the printed papers. It needs a free Gemini key:
+1. Make a key at https://aistudio.google.com/apikey (signed in with a Google account).
+2. On the server, add it to `~/exam-wizard/.env`, then restart: `sudo systemctl restart exam-wizard`.
+   ```
+   GEMINI_API_KEY=...
+   ```
+Without the key, keying in works as before (typing). Never paste the key into chat or into the code.
+
 ### PayMongo (GCash, Maya, cards, QR Ph)
 Teachers pay on PayMongo's own page and their credits are added automatically.
 1. In the PayMongo dashboard → **Settings** → **Developers**, copy the **secret key** (`sk_test_…` to try with test payments, `sk_live_…` once your account is activated).

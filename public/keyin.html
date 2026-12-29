@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="/vendor/katex/katex.min.css">
 <style>
   .ki { max-width: 860px; margin: 0 auto; }
-  .codebox { font: 600 32px/1.2 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 4px; text-transform: uppercase; text-align: center; max-width: 340px; width: 100%; padding: 10px; }
+  .codebox { font: 600 32px/1.2 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 4px; text-transform: uppercase; text-align: center; max-width: 340px; width: 100%; padding: 10px; margin-left: auto; margin-right: auto; }
   .center { text-align: center; }
   .who { font-size: 28px; font-weight: 700; margin: 6px 0; }
   .camwrap { width: 320px; max-width: 100%; aspect-ratio: 4 / 3; margin: 12px auto; background: #000; border-radius: 10px; overflow: hidden; }
@@ -30,6 +30,15 @@
   .bigok { font-size: 60px; line-height: 1; }
   .receipt { font: 700 28px ui-monospace, Menlo, Consolas, monospace; letter-spacing: 3px; }
   .notice.info { background: var(--select, #e8f1fc); color: inherit; }
+  .scanbox { border: 1px dashed #7aa7e0; border-radius: 10px; padding: 12px 14px; margin: 0 0 14px; background: var(--select, #f3f8fe); }
+  .thumbs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .thumb { position: relative; display: inline-block; }
+  .thumb img { height: 110px; border: 1px solid var(--line, #d8dee6); border-radius: 4px; display: block; background: #fff; }
+  .thumb .btn { position: absolute; top: 2px; right: 2px; padding: 0 6px; }
+  .thumb.wide { width: 170px; } .thumb.wide img { height: 160px; max-width: 100%; object-fit: contain; }
+  .kq.ai { border-color: #7aa7e0; box-shadow: inset 4px 0 0 #7aa7e0; }
+  .aitag { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 7px; border-radius: 10px; background: #e8f1fc; color: #1d4f91; }
+  .mono { font-family: ui-monospace, Menlo, Consolas, monospace; }
   .sticky-bar { position: sticky; bottom: 0; background: var(--panel, #fff); padding: 10px 0; border-top: 1px solid var(--line, #d8dee6); display: flex; gap: 10px; justify-content: space-between; flex-wrap: wrap; align-items: center; }
 </style>
 <script src="/assets/theme-mode.js"></script>

@@ -6,12 +6,13 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const token = new URLSearchParams(location.search).get('t') || '';
+  const examParam = new URLSearchParams(location.search).get('exam') || ''; // the teacher keying in papers (Results → Papers)
   const screen = $('#screen');
-  let station = !!token, hello = null, cur = null, stream = null, resetTimer = null;
+  let station = !!token, teacher = false, hello = null, cur = null, stream = null, resetTimer = null, batch = null;
 
   async function api(body) {
     const res = await fetch('/api/keyin', { method: 'POST', credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify(Object.assign({ t: token || undefined }, body)) });
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify(Object.assign({ t: token || undefined, exam: examParam || undefined }, body)) });
     let d; try { d = await res.json(); } catch (e) { d = { ok: false, error: 'The server did not answer. Check the internet and try again.' }; }
     if (!d.ok) { const e = new Error(d.error || 'Something went wrong.'); e.code = d.code; throw e; }
     return d;
@@ -23,7 +24,10 @@
   // ── 1. The code ──
   function codeScreen(msg) {
     stopCam(); cur = null; clearTimeout(resetTimer);
-    const head = station
+    const head = teacher
+      ? `<h1 style="margin-bottom:2px">Key in papers: ${esc(hello.title)}</h1><p class="muted">Signed in as the teacher (${esc(hello.name)}). No photo is taken and there is no time limit.</p>${batchHtml()}
+        <h2 style="font-size:18px;margin:22px 0 0">Or key in one paper by its code</h2>`
+      : station
       ? `<h1 style="margin-bottom:2px">${esc(hello ? hello.title : 'Key in your answers')}</h1><p class="muted">Key-in station${hello && hello.label ? ' · ' + esc(hello.label) : ''}. Done with your paper? Type the code on its first page.</p>`
       : `<h1 style="margin-bottom:2px">Key in your answers</h1><p class="muted">Signed in as <b>${esc(hello ? hello.name : '')}</b>. Type the code on the first page of your paper.</p>`;
     screen.innerHTML = `${head}
@@ -39,7 +43,8 @@
       const v = inp.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
       inp.value = v.length > 4 ? v.slice(0, 4) + '-' + v.slice(4) : v;
     };
-    inp.focus();
+    if (!teacher) inp.focus();
+    if (teacher) batchWire();
     $('#codeForm').onsubmit = async (e) => {
       e.preventDefault();
       const btn = $('#codeForm button'); btn.disabled = true; err('');
@@ -56,6 +61,7 @@
       return;
     }
     cur = { code: p.code, name: p.name, photo: null };
+    if (p.teacher) { await openPaper(null, ''); return; }
     screen.innerHTML = `<div class="center">
       <p class="muted" style="margin:0">${esc(p.title)} · ${esc(p.className)}</p>
       <h1 style="margin:10px 0 0">Is this you?</h1>
@@ -90,13 +96,17 @@
         photo = c.toDataURL('image/jpeg', 0.7);
       }
       stopCam();
-      try {
-        const r = await api({ action: 'open', code: cur.code, photo, noPhoto: photo ? '' : camProblem || 'camera not ready', env: { userAgent: navigator.userAgent, device: deviceType() } });
-        Object.assign(cur, r, { answers: {}, leftN: 0, sending: false,
-          deadlineMs: r.deadline ? new Date(r.deadline).getTime() - (new Date(r.serverNow).getTime() - Date.now()) : 0 });
-        answerScreen(); tick();
-      } catch (x) { err(x.message); $('#yes').disabled = false; }
+      try { await openPaper(photo, camProblem); } catch (x) { err(x.message); $('#yes').disabled = false; }
     };
+  }
+  async function openPaper(photo, camProblem) {
+    const r = await api({ action: 'open', code: cur.code, photo, noPhoto: photo ? '' : camProblem || 'camera not ready', env: { userAgent: navigator.userAgent, device: deviceType() } });
+    Object.assign(cur, r, { answers: {}, leftN: 0, sending: false, pages: [], aiIds: new Set(),
+      deadlineMs: r.deadline ? new Date(r.deadline).getTime() - (new Date(r.serverNow).getTime() - Date.now()) : 0 });
+    const g = batch && batch.groups.get(cur.code);
+    if (g) cur.pages = g.pages.slice();
+    answerScreen(); tick();
+    if (g && cur.scan && cur.pages.length) readPages();
   }
 
   // ── 3. The answers ──
@@ -122,15 +132,17 @@
         ${cur.flagLeave ? '<br><b>Stay on this page</b> until you submit: leaving it (another tab or app) is noted for your teacher.' : ''}
         ${cur.deadlineMs ? '<br>When the time is up, what you have typed is sent by itself.' : ''}</div>
       ${leftNote()}
+      ${cur.scan ? scanHtml() : ''}
       <div id="qs"></div>
       <div class="sticky-bar"><span class="small muted" id="count"></span>${timerEl()}<button class="btn primary big" id="review">Check my answers</button></div>`;
     const box = $('#qs');
     cur.questions.forEach((q, i) => {
       const nb = nbs[i];
       if (nb.first) { const h = document.createElement('h2'); h.className = 'part-title'; EWQ.setText(h, nb.part.title); box.appendChild(h); }
-      const d = document.createElement('div'); d.className = 'kq'; d.dataset.id = q.id;
+      const d = document.createElement('div'); d.className = 'kq' + (cur.aiIds.has(q.id) ? ' ai' : ''); d.dataset.id = q.id;
       const head = document.createElement('div');
-      head.innerHTML = `<span class="kn">${nb.n}.</span><span class="kmeta">${q.points}${q.bonus ? ' bonus' : ''} pt${q.points === 1 ? '' : 's'}</span>`;
+      head.innerHTML = `<span class="kn">${nb.n}.</span><span class="kmeta">${q.points}${q.bonus ? ' bonus' : ''} pt${q.points === 1 ? '' : 's'}</span>${cur.aiIds.has(q.id) ? ' <span class="aitag">read from the photo: check it</span>' : ''}`;
+      d.addEventListener('input', () => { if (cur.aiIds.delete(q.id)) { d.classList.remove('ai'); const t = d.querySelector('.aitag'); if (t) t.remove(); } });
       d.appendChild(head);
       const nBlanks = q.type === 'FIB' ? (q.text.match(/_{3,}/g) || []).length : 0;
       const text = document.createElement('div'); text.className = 'q-text';
@@ -193,7 +205,8 @@
       $('#count').textContent = left ? left + ' not answered yet' : 'All answered';
     }
     mark();
-    $('#review').onclick = () => { cur.checked = true; reviewScreen(); };
+    if (cur.scan) scanWire();
+    $('#review').onclick = () => { stopCam(); cur.checked = true; reviewScreen(); };
   }
 
   // ── 4. Check before sending ──
@@ -221,7 +234,7 @@
       ${leftNote()}
       ${empty ? `<div class="notice warn">${empty} not answered. Go back if you have an answer for ${empty === 1 ? 'it' : 'them'} on your paper.</div>` : ''}
       <table class="review" style="width:100%;border-collapse:collapse"><tbody>
-      ${cur.questions.map((q, i) => `<tr><td style="white-space:nowrap">${esc(label(nbs[i]))}</td><td>${shown(q) || '<span class="none">not answered</span>'}</td></tr>`).join('')}
+      ${cur.questions.map((q, i) => `<tr><td style="white-space:nowrap">${esc(label(nbs[i]))}</td><td>${shown(q) || '<span class="none">not answered</span>'}${cur.aiIds.has(q.id) ? ' <span class="aitag">read from the photo</span>' : ''}</td></tr>`).join('')}
       </tbody></table>
       <div id="kerr" class="notice bad" hidden></div>
       <div class="sticky-bar"><button class="btn big" id="back">← Go back and fix</button>${timerEl()}<button class="btn primary big" id="send">Submit my answers</button></div>`;
@@ -239,6 +252,14 @@
   // ── 5. Received ──
   function doneScreen(r, timeUp) {
     const name = cur.name;
+    if (teacher) {
+      const g = batch && batch.groups.get(cur.code); if (g) g.keyed = true;
+      cur = null;
+      screen.innerHTML = `<div class="center"><div class="bigok">✅</div><h1>Saved</h1><p>The answers of <b>${esc(name)}</b> were keyed in. Receipt <b>${esc(r.receipt)}</b>.</p>
+        <p><button class="btn primary big" id="next">${batch ? 'Back to the list' : 'Next paper'}</button></p></div>`;
+      $('#next').onclick = () => codeScreen();
+      return;
+    }
     cur = null;
     const res = r.result;
     screen.innerHTML = `<div class="center"><div class="bigok">✅</div><h1>Your answers were received</h1>
@@ -249,6 +270,147 @@
       <p class="muted">Hand your paper to your teacher.</p>
       ${station ? '<p><button class="btn primary big" id="next">Next student</button></p><p class="small muted">This screen clears itself in 30 seconds.</p>' : '<p><a class="btn big" href="/student">Back to My Exams</a></p>'}</div>`;
     if (station) { $('#next').onclick = () => codeScreen(); resetTimer = setTimeout(() => codeScreen(), 30000); }
+  }
+
+  // ── Photos or scans of the paper → answers (AI); the person keying in checks each one ──
+  const MAXPX = 2000;
+  const canvasJpeg = (c) => c.toDataURL('image/jpeg', 0.85);
+  /** Every page of the chosen files (photos, or PDF scans) as JPEG data URLs, at most 2000 px on the long side. */
+  async function filesToPages(files, onProgress) {
+    const out = [];
+    for (const f of files) {
+      if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) {
+        const pdfjs = await import('/vendor/pdfjs/pdf.min.mjs');
+        pdfjs.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.mjs';
+        const doc = await pdfjs.getDocument({ data: new Uint8Array(await f.arrayBuffer()), wasmUrl: '/vendor/pdfjs/wasm/' }).promise;
+        for (let i = 1; i <= doc.numPages; i++) {
+          onProgress && onProgress(f.name + ', page ' + i + ' of ' + doc.numPages);
+          const page = await doc.getPage(i), v1 = page.getViewport({ scale: 1 });
+          const vp = page.getViewport({ scale: Math.min(4, MAXPX / Math.max(v1.width, v1.height)) });
+          const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+          const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+          await page.render({ canvasContext: ctx, canvas: c, viewport: vp }).promise;
+          out.push({ url: canvasJpeg(c), label: f.name + ' p. ' + i });
+        }
+        continue;
+      }
+      onProgress && onProgress(f.name);
+      let bmp;
+      try { bmp = await createImageBitmap(f, { imageOrientation: 'from-image' }); } catch (e) { throw new Error('"' + f.name + '" could not be opened. Use JPG, PNG or PDF files.'); }
+      const k = Math.min(1, MAXPX / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      out.push({ url: canvasJpeg(c), label: f.name });
+    }
+    return out;
+  }
+  function scanHtml() {
+    const n = cur.pages.length;
+    return `<div class="scanbox" id="scanbox"><b>📷 ${teacher ? 'Scans of this paper' : 'Scan your paper'}</b> <span class="small muted">${teacher ? '' : 'Take a clear photo of each page (flat, good light, the whole page). '}The answers are filled in for you; then check each one against the paper.</span>
+      <div class="row" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn" id="scanCam">Use the camera</button>
+        <label class="btn" style="cursor:pointer">Choose photos or PDF<input type="file" id="scanFiles" accept="image/*,application/pdf" multiple hidden></label></div>
+      <div id="camBox" hidden style="margin-top:8px"><video id="scanVideo" playsinline muted autoplay style="width:100%;max-width:520px;background:#000;border-radius:8px;display:block"></video>
+        <div style="display:flex;gap:8px;margin-top:6px"><button type="button" class="btn primary" id="snapPage">Take photo of this page</button><button type="button" class="btn" id="camOff">Close the camera</button></div></div>
+      <div class="thumbs">${cur.pages.map((pg, i) => `<span class="thumb"><img src="${pg.url}" alt="Page ${i + 1}"><button type="button" class="btn small" data-rmpage="${i}" title="Remove this photo">✕</button></span>`).join('')}</div>
+      ${n ? `<button type="button" class="btn primary" id="scanRead">Read the answers from ${n} page${n === 1 ? '' : 's'}</button>` : ''}
+      <div id="scanMsg" class="small" style="margin-top:6px">${cur.scanNote || ''}</div></div>`;
+  }
+  const redrawScan = () => { const b = $('#scanbox'); if (!b) return; const live = !!stream; b.outerHTML = scanHtml(); scanWire(); if (live) startScanCam(); };
+  async function startScanCam() {
+    $('#camBox').hidden = false;
+    try {
+      if (!stream) stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+      $('#scanVideo').srcObject = stream;
+    } catch (e) { $('#camBox').hidden = true; $('#scanMsg').textContent = 'The camera could not be opened (' + (e.name || e.message) + '). Use "Choose photos or PDF" instead.'; }
+  }
+  function scanWire() {
+    $('#scanCam').onclick = startScanCam;
+    $('#camOff').onclick = () => { stopCam(); $('#camBox').hidden = true; };
+    $('#snapPage').onclick = () => {
+      const v = $('#scanVideo'); if (!v.videoWidth) return;
+      const k = Math.min(1, MAXPX / Math.max(v.videoWidth, v.videoHeight));
+      const c = document.createElement('canvas'); c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+      c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+      cur.pages.push({ url: canvasJpeg(c), label: 'Camera' }); redrawScan();
+    };
+    $('#scanFiles').onchange = async (e) => {
+      const files = [...e.target.files]; if (!files.length) return;
+      try { cur.pages.push(...await filesToPages(files, (t) => { $('#scanMsg').textContent = 'Opening ' + t + '…'; })); cur.scanNote = ''; }
+      catch (x) { cur.scanNote = '<span style="color:var(--bad,#c0392b)">' + esc(x.message) + '</span>'; }
+      redrawScan();
+    };
+    document.querySelectorAll('[data-rmpage]').forEach((b) => { b.onclick = () => { cur.pages.splice(+b.dataset.rmpage, 1); redrawScan(); }; });
+    if ($('#scanRead')) $('#scanRead').onclick = readPages;
+  }
+  async function readPages() {
+    const btn = $('#scanRead'); if (btn) btn.disabled = true;
+    const msg = $('#scanMsg'); if (msg) msg.textContent = 'Reading ' + cur.pages.length + ' page' + (cur.pages.length === 1 ? '' : 's') + '… (up to a minute)';
+    try {
+      const r = await api({ action: 'read', code: cur.code, attemptId: cur.attemptId, images: cur.pages.map((p) => p.url) });
+      if (!cur) return;
+      Object.assign(cur.answers, r.answers);
+      Object.keys(r.answers).forEach((id) => cur.aiIds.add(id));
+      cur.scanNote = '<span class="aitag">Done</span> ' + r.read + ' of ' + r.total + ' answers were read from the photos and filled in below (marked "check it"). <b>Compare each one with the paper</b> and fix any mistake; type the ones left empty.';
+      stopCam(); answerScreen();
+    } catch (x) {
+      if (!cur) return;
+      cur.scanNote = '<span style="color:var(--bad,#c0392b)">' + esc(x.message) + '</span>'; redrawScan();
+    }
+  }
+
+  // ── The teacher's stack of scans: each page is matched to its paper by the code printed on it ──
+  function batchHtml() {
+    const up = `<div class="scanbox">${hello.scan ? `<b>Upload photos or scans of the answered papers</b> <span class="small muted">(JPG, PNG or PDF; many files and many papers at once, in any order).
+        Each page is matched to its student by the paper code on it. Then open each paper: its answers are filled in from the pages, you check them and save.</span>
+      <div style="margin-top:8px"><label class="btn primary" style="cursor:pointer">Choose files<input type="file" id="batchFiles" accept="image/*,application/pdf" multiple hidden></label></div>`
+      : '<b>Reading papers from photos is not set up on this site yet.</b> <span class="small muted">The site needs a Gemini key on the server (GEMINI_API_KEY). You can still key in papers by typing their code below.</span>'}
+      <div id="batchMsg" class="small" style="margin-top:6px">${batch && batch.msg ? batch.msg : ''}</div></div>`;
+    if (!batch || (!batch.groups.size && !batch.unknown.length)) return up;
+    const rows = [...batch.groups.values()].sort((a, b) => String(a.name).localeCompare(String(b.name))).map((g) => `<tr><td><b>${esc(g.name)}</b></td><td class="mono">${esc(g.code)}</td><td>${g.pages.length}</td>
+      <td>${g.keyed ? '<span class="aitag" style="background:#e3f4e8;color:#1e7a3c">keyed in ✓</span>' : `<button type="button" class="btn primary small" data-bopen="${esc(g.code)}">Key in</button>`}</td></tr>`).join('');
+    const unk = batch.unknown.map((u, i) => `<div class="thumb wide"><img src="${u.url}" alt="Page without a readable code"><div class="small">${esc(u.label)}${u.seen ? '<br>Code read: ' + esc(u.seen) : ''}</div>
+      <input type="text" data-ucode="${i}" placeholder="Code" maxlength="12" style="width:110px"> <button type="button" class="btn small" data-uadd="${i}">Add to this paper</button></div>`).join('');
+    return up + `<table class="review" style="width:100%;border-collapse:collapse;margin-top:12px"><thead><tr><th style="text-align:left">Student</th><th style="text-align:left">Code</th><th style="text-align:left">Pages</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+      ${unk ? `<h3 style="margin:16px 0 6px;font-size:16px">Pages whose code could not be read (${batch.unknown.length})</h3><p class="small muted" style="margin-top:0">Type the code printed on the page to add it to that paper.</p><div class="thumbs">${unk}</div>` : ''}`;
+  }
+  function batchWire() {
+    const f = $('#batchFiles');
+    if (f) f.onchange = async (e) => {
+      const files = [...e.target.files]; if (!files.length) return;
+      batch = batch || { groups: new Map(), unknown: [], msg: '' };
+      const msg = (t) => { batch.msg = t; const m = $('#batchMsg'); if (m) m.innerHTML = t; };
+      let pages;
+      try { pages = await filesToPages(files, (t) => msg('Opening ' + esc(t) + '…')); } catch (x) { msg('<span style="color:var(--bad,#c0392b)">' + esc(x.message) + '</span>'); return; }
+      for (let i = 0; i < pages.length; i++) {
+        msg('Finding the paper code on page ' + (i + 1) + ' of ' + pages.length + '…');
+        try {
+          const r = await api({ action: 'findcode', image: pages[i].url });
+          if (r.found) {
+            const g = batch.groups.get(r.code) || { code: r.code, name: r.name, keyed: r.keyed, pages: [] };
+            g.pages.push(pages[i]); batch.groups.set(r.code, g);
+          } else batch.unknown.push(Object.assign(pages[i], { seen: r.code || '' }));
+        } catch (x) {
+          batch.unknown.push(...pages.slice(i));
+          msg('<span style="color:var(--bad,#c0392b)">' + esc(x.message) + '</span> The pages not read yet are listed below; type their codes, or upload them again later.');
+          codeScreen(); return;
+        }
+      }
+      batch.msg = pages.length + ' page' + (pages.length === 1 ? '' : 's') + ' sorted into ' + batch.groups.size + ' paper' + (batch.groups.size === 1 ? '' : 's') + '.';
+      codeScreen();
+    };
+    document.querySelectorAll('[data-bopen]').forEach((b) => { b.onclick = async () => {
+      b.disabled = true;
+      try { const r = await api({ action: 'lookup', code: b.dataset.bopen }); if (r.done) { batch.groups.get(b.dataset.bopen).keyed = true; codeScreen(); return; } await confirmScreen(r); }
+      catch (x) { b.disabled = false; alert(x.message); }
+    }; });
+    document.querySelectorAll('[data-uadd]').forEach((b) => { b.onclick = async () => {
+      const i = +b.dataset.uadd, raw = document.querySelector('[data-ucode="' + i + '"]').value;
+      try {
+        const r = await api({ action: 'lookup', code: raw });
+        const g = batch.groups.get(r.code) || { code: r.code, name: r.name, keyed: !!r.done, pages: [] };
+        g.pages.push(batch.unknown[i]); batch.groups.set(r.code, g); batch.unknown.splice(i, 1); codeScreen();
+      } catch (x) { alert(x.message); }
+    }; });
   }
 
   // ── Key-in time limit: a countdown; at zero, what was typed is sent by itself ──
@@ -299,10 +461,10 @@
   (async function start() {
     try {
       hello = await api({ action: 'hello' });
-      station = hello.station;
+      station = hello.station; teacher = !!hello.teacher;
       codeScreen();
     } catch (x) {
-      if (x.code === 'SIGNED_OUT') { location.href = '/?next=' + encodeURIComponent('/keyin'); return; }
+      if (x.code === 'SIGNED_OUT') { location.href = '/?next=' + encodeURIComponent('/keyin' + location.search); return; }
       screen.innerHTML = `<h1>Key in your answers</h1><div class="notice bad">${esc(x.message)}</div>`;
     }
   })();

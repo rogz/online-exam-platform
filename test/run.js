@@ -2344,19 +2344,35 @@ fs.mkdirSync(SHOTS, { recursive: true });
     await kiosk.waitForSelector('.who');
     ok((await kiosk.textContent('.who')) === 'Rosa Lim', 'the code shows the student\'s name to confirm (typed in small letters with a space)');
     await shot(kiosk, '64-keyin-confirm');
-    await kiosk.click('#yes'); await kiosk.waitForSelector('.kq');
     const keys = await db.many('SELECT id, type, answer FROM questions WHERE id = ANY($1::uuid[])', [rosaPaper.question_ids]);
     const byId = new Map(keys.map((k) => [k.id, k]));
-    const kqs = await kiosk.$$('.kq');
-    for (const el of kqs) {
-      const k = byId.get(await el.getAttribute('data-id'));
-      if (k.type === 'TF') await (await el.$('input[value=' + k.answer + ']')).check();
-      else {
-        const parts = k.answer.split(';').map((x) => x.trim().split('±')[0].trim());
-        const ins = await el.$$('input.blank');
-        await ins[0].fill(parts[0]); await ins[1].fill('999'); await ins[2].fill(parts[2]); // (b) wrong
-      }
-    }
+    // "Scan my paper": a stand-in for the AI reader answers like a student who got (b) of the problem wrong and left one T/F blank
+    const reader = require('../src/paper-reader');
+    let readCalls = 0, skipTf = null;
+    reader.setMock(async (kind, { items, images, refs }) => {
+      if (kind === 'code') return { code: rosaPaper.code, name: 'ROSA LIM' };
+      readCalls++;
+      ok(images.length === 2 && images.every((u) => u.startsWith('data:image/jpeg;base64,')) && refs.length === items.length, 'the reader gets both pages (a photo and a PDF page, as JPEG) and every question');
+      const answers = {};
+      items.forEach((q, i) => {
+        const k = byId.get(q.id);
+        if (k.type === 'TF') { if (!skipTf) { skipTf = q.id; answers['q' + (i + 1)] = null; } else answers['q' + (i + 1)] = k.answer === 'TRUE' ? 'T' : 'F'; }
+        else { const parts = k.answer.split(';').map((x) => x.trim().split('±')[0].trim()); answers['q' + (i + 1)] = [parts[0], '999', parts[2]]; }
+      });
+      return { answers };
+    });
+    await kiosk.click('#yes'); await kiosk.waitForSelector('.kq');
+    ok(await kiosk.isVisible('#scanbox'), 'the answer screen offers "Scan your paper"');
+    const photo = await kiosk.screenshot();
+    const pdfPage = await newUser(); await pdfPage.setContent('<h1>Page 2</h1><p>RS7T-…</p>'); const scanPdf = await pdfPage.pdf({ width: '8.5in', height: '13in' }); await pdfPage.close();
+    await kiosk.setInputFiles('#scanFiles', [{ name: 'page1.png', mimeType: 'image/png', buffer: photo }, { name: 'scan.pdf', mimeType: 'application/pdf', buffer: scanPdf }]);
+    await kiosk.waitForSelector('#scanRead');
+    ok((await kiosk.$$('.thumb img')).length === 2, 'a photo and a one-page PDF scan give 2 pages');
+    await kiosk.click('#scanRead'); await kiosk.waitForSelector('.kq.ai');
+    ok(readCalls === 1 && (await kiosk.textContent('#scanMsg')).includes('of 4 answers were read'), 'the answers are read from the photos: ' + (await kiosk.textContent('#scanMsg')).slice(0, 60));
+    ok((await kiosk.$$('.kq.ai')).length === 3 && await kiosk.isVisible('.kq.ai .aitag'), 'answers read from the photo are marked "check it"');
+    const blankTf = await kiosk.$('.kq[data-id="' + skipTf + '"]');
+    await (await blankTf.$('input[value=' + byId.get(skipTf).answer + ']')).check(); // the one the reader could not read is typed by hand
     await shot(kiosk, '65-keyin-answers');
     ok((await kiosk.textContent('.kq .bl-pts')).includes('2 pts'), 'the answer lines show the points per blank');
     await kiosk.click('#review'); await kiosk.waitForSelector('.review');
@@ -2364,9 +2380,23 @@ fs.mkdirSync(SHOTS, { recursive: true });
     const att = await dbOne(`SELECT * FROM attempts WHERE paper_id = $1`, [rosaPaper.id]);
     ok(att.status === 'SUBMITTED' && att.score === 11 && att.max_score === 13 && att.receipt === (await kiosk.textContent('.receipt')).trim(), 'answers keyed in and graded: 3/3 objective + 8/10 on the problem (blank b wrong) = 11/13; receipt shown');
     ok((await dbOne(`SELECT count(*)::int AS n FROM violations WHERE attempt_id = $1 AND event = 'NO_PHOTO'`, [att.id])).n === 1, 'no camera on this laptop: keyed in anyway, flagged "No photo" for the teacher');
+    ok((await dbOne(`SELECT count(*)::int AS n FROM attempt_snapshots WHERE attempt_id = $1 AND kind = 'page'`, [att.id])).n === 2
+      && (await dbOne(`SELECT detail FROM violations WHERE attempt_id = $1 AND event = 'PAGE_READ'`, [att.id])).detail.includes('read 3 of 4 answers'), 'the page photos are kept for the teacher, with a note of what the AI read');
     await kiosk.click('#next'); await kiosk.waitForSelector('#code');
     await kiosk.fill('#code', rosaPaper.code); await kiosk.click('#codeForm button'); await kiosk.waitForSelector('#back');
     ok((await kiosk.textContent('#screen')).includes('Already keyed in'), 'the same code can\'t key in twice');
+    // the teacher's stack of scans: Results → Papers → Key in from photos or scans (signed in, no station link)
+    ok((await post(kiosk, '/api/keyin', { action: 'findcode', t: link.split('t=')[1], image: 'data:image/jpeg;base64,AAAA' })).code === 'FORBIDDEN', 'a key-in station cannot sort a stack of scans (teacher only)');
+    ok((await post(teacher, '/api/keyin', { action: 'hello', exam: anaX })).code === 'NOT_FOUND', 'another teacher cannot key in Ana\'s papers');
+    const fc = await post(ana, '/api/keyin', { action: 'findcode', exam: anaX, image: 'data:image/jpeg;base64,AAAA' });
+    ok(fc.found && fc.code === rosaPaper.code && fc.name === 'Rosa Lim' && fc.keyed, 'a page is matched to its paper by the code on it (already keyed in)');
+    await ana.goto(BASE + '/keyin?exam=' + anaX); await ana.waitForSelector('#batchFiles', { state: 'attached' });
+    await ana.setInputFiles('#batchFiles', [{ name: 'stack.png', mimeType: 'image/png', buffer: photo }]);
+    await ana.waitForSelector('table.review');
+    ok((await ana.textContent('table.review')).includes('Rosa Lim') && (await ana.textContent('table.review')).includes('keyed in ✓') && (await ana.textContent('#batchMsg')).includes('1 page sorted into 1 paper'),
+      'the teacher uploads scans: the page is sorted to Rosa\'s paper, shown as already keyed in');
+    await shot(ana, '65b-keyin-from-scans');
+    reader.setMock(null);
     const res = await get(ana, '/api/teacher/exams/' + anaX + '/results');
     ok(res.attempts.length === 1 && res.attempts[0].paper_code === rosaPaper.code, 'Ana\'s Results show the keyed-in paper; Maria\'s results are separate');
     ok(!(await get(teacher, '/api/teacher/exams/' + px.id + '/results')).attempts.some((a) => a.paper_id === rosaPaper.id), 'Maria does not see Ana\'s students');

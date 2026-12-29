@@ -758,6 +758,7 @@
               <label class="check"><input type="checkbox" id="oHideSet"${o.paperHideSet ? ' checked' : ''}> <span>Hide the set from students <span class="muted">(not printed on the papers or the class list, not shown when keying in; only you see it, in the Papers panel, the CSV class list and the answer keys)</span></span></label></div>
             <label class="check"><input type="checkbox" id="oTwoSided"${o.paperTwoSided ? ' checked' : ''}> <span>I'll print on both sides of the paper <span class="muted">(the back of the cover page is left blank, so no question shows before the start)</span></span></label>
             <label class="check"><input type="checkbox" id="oPhoto"${o.paperPhoto !== false ? ' checked' : ''}> Take a photo of each student when they key in (so no one keys in for someone else)</label>
+            <label class="check"><input type="checkbox" id="oScan"${o.paperScan !== false ? ' checked' : ''}> <span>Students can scan their paper with the camera <span class="muted">(AI reads their handwritten answers and fills them in; they check each one against the paper before submitting, and the page photos are kept for you)</span></span></label>
             <div class="small" style="margin:10px 0 2px"><b>Keying in the answers</b></div>
             <label class="check"><input type="checkbox" id="oKeyLeave"${o.paperFlagLeave !== false ? ' checked' : ''}> <span>Note when a student leaves the key-in page (another tab or app) <span class="muted">(shown in Results; it never stops them)</span></span></label>
             <label class="check"><input type="checkbox" id="oKeyStation"${o.paperStationOnly ? ' checked' : ''}> <span>Key in only at the key-in station <span class="muted">(the link you open on the room laptops: Results → Papers → Key-in station link; students can't key in from their own accounts)</span></span></label>
@@ -1112,7 +1113,7 @@
         randomSnapshots: $('#oRandSnap').checked && $('#eFace').value === 'ALWAYS', snapshotsPerHour: $('#oSnapHour').value,
         keepGoingOffline: ($('input[name=eNet]:checked') || {}).value !== 'STRICT', offlineSubmitMinutes: $('#oOfflineMin').value, showRank: $('#oRank').checked,
         offlineMode: ($('input[name=eNet]:checked') || {}).value === 'OFFLINE',
-        paperMode: ($('input[name=eNet]:checked') || {}).value === 'PAPER', paperWorkSpace: $('#oWork').value, paperEssaySpace: $('#oEssay').value, paperPhoto: $('#oPhoto').checked, paperTwoSided: $('#oTwoSided').checked, paperFormat: $('#oFormat').value, paperSets: Number($('#oSets').value) || 0, paperHideSet: $('#oHideSet').checked,
+        paperMode: ($('input[name=eNet]:checked') || {}).value === 'PAPER', paperWorkSpace: $('#oWork').value, paperEssaySpace: $('#oEssay').value, paperPhoto: $('#oPhoto').checked, paperScan: $('#oScan').checked, paperTwoSided: $('#oTwoSided').checked, paperFormat: $('#oFormat').value, paperSets: Number($('#oSets').value) || 0, paperHideSet: $('#oHideSet').checked,
         paperFlagLeave: $('#oKeyLeave').checked, paperStationOnly: $('#oKeyStation').checked, paperKeyinMinutes: Number($('#oKeyMin').value) || 0, paperTypeEssays: $('#oKeyEssay').checked,
         securityLevel: secLevel, requireSEB: $('#oSEB').checked, requireFullscreen: $('#oFs').checked,
         handsCamera: $('#oHands').checked && $('#eFace').value === 'ALWAYS', faceChecks: $('#oFaceChecks').checked, blockVirtualCamera: $('#oVirt').checked,
@@ -1457,7 +1458,11 @@
         const u = '/api/teacher/exams/' + examId + '/attempts/' + attemptId + '/snapshots/' + sn.id;
         return `<div class="clip"><audio controls preload="none" src="${u}"></audio><span class="small"><b>${sn.event === 'SOUND' ? 'Talking or noise heard' : 'Random clip'}</b> · ${esc(App.fmtDate(sn.at))}${sn.secs ? ' · ' + Math.round(sn.secs) + ' s' : ''}</span></div>`;
       }).join('') + '</div>' : ''}
-      ${(r.snapshots || []).some((sn) => sn.kind !== 'audio') ? '<h3 style="margin-top:14px">Camera snapshots</h3><div class="snaps">' + r.snapshots.filter((sn) => sn.kind !== 'audio').map((sn) => {
+      ${(r.snapshots || []).some((sn) => sn.kind === 'page') ? '<h3 style="margin-top:14px">Photos of the paper <span class="small muted">(read by AI when keying in; compare them with the answers above)</span></h3><div class="snaps">' + r.snapshots.filter((sn) => sn.kind === 'page').map((sn, k) => {
+        const u = '/api/teacher/exams/' + examId + '/attempts/' + attemptId + '/snapshots/' + sn.id;
+        return `<a href="${u}" target="_blank" rel="noopener" class="snap"><img src="${u}" alt="Photo of page ${k + 1} of the paper" loading="lazy"><span><b>Page photo ${k + 1}</b><br>${esc(App.fmtDate(sn.at))}</span></a>`;
+      }).join('') + '</div>' : ''}
+      ${(r.snapshots || []).some((sn) => sn.kind !== 'audio' && sn.kind !== 'page') ? '<h3 style="margin-top:14px">Camera snapshots</h3><div class="snaps">' + r.snapshots.filter((sn) => sn.kind !== 'audio' && sn.kind !== 'page').map((sn) => {
         const u = '/api/teacher/exams/' + examId + '/attempts/' + attemptId + '/snapshots/' + sn.id;
         return `<a href="${u}" target="_blank" rel="noopener" class="snap${sn.kind === 'random' ? ' random' : ''}"><img src="${u}" alt="Camera snapshot" loading="lazy"><span><b>${sn.kind === 'random' ? 'Random check' : esc(sn.event)}</b><br>${esc(App.fmtDate(sn.at))}</span></a>`;
       }).join('') + '</div>' : ''}`, {

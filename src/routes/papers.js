@@ -7,6 +7,7 @@ const db = require('../db');
 const auth = require('../auth');
 const core = require('../exam-core');
 const snapshots = require('../snapshots');
+const reader = require('../paper-reader');
 const { fail, str, int, isUuid, cleanCode, toCsv } = require('../util');
 const { getSettings, fmtDate } = require('../settings');
 
@@ -307,6 +308,11 @@ function addMiss(key) {
 /** Who is keying in: a station link (any student of that exam) or a signed-in student (only their own paper). */
 async function keyinScope(req) {
   const b = req.body || {};
+  if (b.exam && req.user && (req.user.role === 'teacher' || req.user.role === 'admin')) {
+    // the teacher keys in papers themselves (Results → Papers → Key in from photos): no photo of them, no time limits
+    const x = await ownExam(b.exam, req.user.id);
+    return { examId: x.id, title: x.title, station: true, teacher: true, teacherName: req.user.name, label: '', key: 'teacher:' + req.user.id };
+  }
   if (b.t) {
     const l = await db.one(`SELECT l.*, x.title FROM keyin_links l JOIN exams x ON x.id = l.exam_id WHERE l.token_hash = $1`, [hashToken(b.t)]);
     if (!l || l.revoked) throw fail(403, 'LINK_OFF', 'This key-in station was turned off by the teacher.');
@@ -332,6 +338,7 @@ async function paperFor(sc, rawCode) {
   }
   const x = await db.one(`SELECT x.*, c.name AS class_name, c.section AS class_section, c.archived AS class_archived FROM exams x JOIN classes c ON c.id = x.class_id WHERE x.id = $1`, [p.exam_id]);
   const exam = core.examConfig(x);
+  if (sc.teacher) return { p, x, exam }; // the teacher can key in any time
   if (!x.published || x.class_archived) throw fail(403, 'NOT_OPEN', 'This exam is not open for keying in yet. Ask your teacher.');
   const now = new Date();
   if (exam.start && now < exam.start) throw fail(403, 'NOT_OPEN', 'Keying in opens on ' + fmtDate(exam.start, (await getSettings()).timeZone) + '.');
@@ -348,25 +355,42 @@ async function paperFor(sc, rawCode) {
 
 const done = (p) => db.one(`SELECT * FROM attempts WHERE paper_id = $1 AND status = 'SUBMITTED' AND NOT allow_retake ORDER BY submitted_at DESC LIMIT 1`, [p.id]);
 
-keyin.use(express.json({ limit: '1mb' }));
+keyin.use(express.json({ limit: '30mb' })); // photos of the pages (action 'read'); everything else is small
+
+/** Photos sent by the page: JPEG data URLs, at most `max` of them, each at most 4 MB. */
+function pagePhotos(list, max) {
+  const out = (Array.isArray(list) ? list : []).slice(0, max).filter((u) => typeof u === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(u) && u.length < 5.5e6);
+  if (!out.length) throw fail(400, 'BAD_INPUT', 'Add a photo of each page first.');
+  return out;
+}
 keyin.post('/', async (req, res) => {
   if (req.get('X-Requested-With') !== 'fetch') throw fail(403, 'BAD_ORIGIN', 'This request was blocked. Reload the page and try again.');
   const b = req.body || {};
   const sc = await keyinScope(req);
   if (b.action === 'hello') {
     // the station's first screen: which exam this station is for
+    if (sc.teacher) return res.json({ ok: true, station: true, teacher: true, title: sc.title, name: sc.teacherName, scan: reader.configured() });
     if (sc.station) return res.json({ ok: true, station: true, title: sc.title, label: sc.label });
     const list = await db.many(`SELECT x.title, p.code, p.keyed_at FROM papers p JOIN exams x ON x.id = p.exam_id
         WHERE p.student_id = $1 AND NOT p.replaced AND x.published ORDER BY p.created_at DESC LIMIT 20`, [sc.studentId]);
     return res.json({ ok: true, station: false, name: req.user.name, papers: list.map((r) => ({ title: r.title, keyed: !!r.keyed_at })) });
+  }
+  if (b.action === 'findcode') {
+    // the teacher's stack of scans: which paper is this page from? (the code printed on every page)
+    if (!sc.teacher) throw fail(403, 'FORBIDDEN', 'Only the teacher can do this.');
+    const got = await readOrFail(() => reader.readCode(pagePhotos([b.image], 1)[0]));
+    const code = got.code.length === 8 ? normCode(got.code) : '';
+    const p = code && await db.one(`SELECT p.code, p.keyed_at, p.replaced, p.exam_id, u.name FROM papers p JOIN users u ON u.id = p.student_id WHERE p.code = $1`, [code]);
+    if (!p || p.exam_id !== sc.examId || p.replaced) return res.json({ ok: true, found: false, code, nameSeen: got.name });
+    return res.json({ ok: true, found: true, code: p.code, name: p.name, keyed: !!p.keyed_at });
   }
   const { p, x, exam } = await paperFor(sc, b.code);
   const prior = await done(p);
   if (b.action === 'lookup') {
     // the name on the paper, so the student can confirm it is theirs
     return res.json({ ok: true, name: p.name, studentNo: p.student_no || '', title: x.title, className: x.class_name + (x.class_section ? ' — ' + x.class_section : ''),
-      code: p.code, set: exam.options.paperHideSet ? '' : p.set_label || '', done: prior ? { at: prior.submitted_at } : null, photo: exam.options.paperPhoto,
-      minutes: exam.options.paperKeyinMinutes, flagLeave: exam.options.paperFlagLeave });
+      code: p.code, set: exam.options.paperHideSet ? '' : p.set_label || '', done: prior ? { at: prior.submitted_at } : null, photo: exam.options.paperPhoto && !sc.teacher,
+      minutes: sc.teacher ? 0 : exam.options.paperKeyinMinutes, flagLeave: exam.options.paperFlagLeave && !sc.teacher, teacher: !!sc.teacher });
   }
   if (prior) throw fail(409, 'DONE', 'The answers of this paper were already keyed in (' + fmtDate(prior.submitted_at, (await getSettings()).timeZone) + '). If this is wrong, ask your teacher.');
   if (b.action === 'open') {
@@ -375,28 +399,46 @@ keyin.post('/', async (req, res) => {
     let a = await db.one(`SELECT * FROM attempts WHERE paper_id = $1 AND status = 'IN_PROGRESS' ORDER BY started_at DESC LIMIT 1`, [p.id]);
     if (!a) {
       // with a key-in time limit, the clock starts now (opening the paper again later does not restart it)
-      const mins = exam.options.paperKeyinMinutes;
+      const mins = sc.teacher ? 0 : exam.options.paperKeyinMinutes;
       a = await db.one(`INSERT INTO attempts (exam_id, student_id, status, user_agent, device, last_seen, paper_id, fixed_question_ids, deadline)
           VALUES ($1, $2, 'IN_PROGRESS', $3, $4, now(), $5, $6, CASE WHEN $7::int > 0 THEN now() + make_interval(mins => $7::int) END) RETURNING *`,
       [x.id, p.student_id, str(env.userAgent || req.get('user-agent'), 300), str(env.device, 20) || null, p.id, JSON.stringify(p.question_ids), mins]);
-    } else if (a.deadline && Date.now() > new Date(a.deadline).getTime() + 60000) {
+    } else if (a.deadline && !sc.teacher && Date.now() > new Date(a.deadline).getTime() + 60000) {
       throw fail(403, 'TIME_UP', 'The time for keying in this paper is up. Ask your teacher: they can give you more time (Results → this student → Help).');
     }
-    const where = sc.station ? 'a key-in station' + (sc.label ? ' (' + sc.label + ')' : '') : 'the student\'s own account';
+    const where = sc.teacher ? 'the teacher\'s account (' + sc.teacherName + ')' : sc.station ? 'a key-in station' + (sc.label ? ' (' + sc.label + ')' : '') : 'the student\'s own account';
     await db.query('INSERT INTO violations (attempt_id, event, detail) VALUES ($1, $2, $3)', [a.id, 'KEYIN', 'Opened the paper ' + p.code + ' for keying in, at ' + where + '.']);
     const m = String(b.photo || '').match(/^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/);
     if (m) {
       const bytes = Buffer.from(m[1], 'base64');
       if (bytes.length <= 200 * 1024) await snapshots.save(a.id, 'KEYIN', 'keyin', bytes);
-    } else if (exam.options.paperPhoto) {
+    } else if (exam.options.paperPhoto && !sc.teacher) {
       await db.query('INSERT INTO violations (attempt_id, event, detail) VALUES ($1, $2, $3)', [a.id, 'NO_PHOTO', 'CHECK: no photo was taken (' + str(b.noPhoto, 200) + ').']);
     }
-    if (sc.station) await db.query('UPDATE keyin_links SET uses = uses + 1 WHERE id = $1', [sc.linkId]);
+    if (sc.station && !sc.teacher) await db.query('UPDATE keyin_links SET uses = uses + 1 WHERE id = $1', [sc.linkId]);
     const pool = await poolOf((s2, p2) => db.query(s2, p2), exam);
     const byId = new Map(pool.map((q) => [q.id, q]));
     const items = paperItems(exam, byId, p, (q) => '/api/keyin/image?a=' + a.id + '&q=' + q.id);
     return res.json({ ok: true, attemptId: a.id, title: x.title, name: p.name, code: p.code, parts: exam.options.parts, questions: items,
-      deadline: a.deadline || null, serverNow: new Date(), flagLeave: exam.options.paperFlagLeave, typeEssays: exam.options.paperTypeEssays });
+      deadline: sc.teacher ? null : a.deadline || null, serverNow: new Date(), flagLeave: exam.options.paperFlagLeave && !sc.teacher, typeEssays: exam.options.paperTypeEssays,
+      scan: reader.configured() && (exam.options.paperScan || !!sc.teacher), teacher: !!sc.teacher });
+  }
+  if (b.action === 'read') {
+    // photos of the paper's pages → the answers written on them (AI); the person keying in checks them before submitting
+    if (!sc.teacher && !exam.options.paperScan) throw fail(403, 'FORBIDDEN', 'Scanning the paper is turned off for this exam. Type your answers instead.');
+    if (!isUuid(b.attemptId)) throw fail(400, 'BAD_INPUT', 'Open your paper again.');
+    const a = await db.one(`SELECT * FROM attempts WHERE id = $1 AND paper_id = $2`, [b.attemptId, p.id]);
+    if (!a || a.status !== 'IN_PROGRESS') throw fail(409, 'DONE', 'These answers were already keyed in.');
+    const n = (await db.one(`SELECT count(*)::int AS n FROM violations WHERE attempt_id = $1 AND event = 'PAGE_READ'`, [a.id])).n;
+    if (n >= (sc.teacher ? 20 : 5)) throw fail(429, 'TOO_MANY', 'The paper was already read ' + n + ' times. Type the remaining answers instead.');
+    const images = pagePhotos(b.images, 12);
+    const pool = await poolOf((s2, p2) => db.query(s2, p2), exam);
+    const items = paperItems(exam, new Map(pool.map((q) => [q.id, q])), p, () => '');
+    const got = await readOrFail(() => reader.readAnswers(items, exam.options.parts, images, { essays: exam.options.paperTypeEssays }));
+    for (const im of images) await snapshots.save(a.id, 'PAGE', 'page', Buffer.from(im.slice(im.indexOf(',') + 1), 'base64')).catch((e) => console.error('Page photo not saved:', e.message));
+    await db.query('INSERT INTO violations (attempt_id, event, detail) VALUES ($1, $2, $3)', [a.id, 'PAGE_READ', (sc.teacher ? 'The teacher' : 'The student') + ' scanned ' + images.length
+      + ' page' + (images.length === 1 ? '' : 's') + ' of the paper; the AI read ' + got.read + ' of ' + got.total + ' answers, to be checked before submitting. The photos are below (PAGE).']);
+    return res.json({ ok: true, answers: got.answers, read: got.read, total: got.total });
   }
   if (b.action === 'left') {
     // the student left the key-in page (another tab or app) and came back: noted for the teacher, never stops them
@@ -423,12 +465,12 @@ keyin.post('/', async (req, res) => {
         essays.rows.forEach((r) => { delete answers[r.id]; });
       }
       // past the key-in time limit (2 minutes of grace for a slow connection): still graded, but marked Late for the teacher
-      const late = !!a.deadline && Date.now() > new Date(a.deadline).getTime() + 120000;
+      const late = !sc.teacher && !!a.deadline && Date.now() > new Date(a.deadline).getTime() + 120000;
       const r = await require('./attempt').gradeAttempt(t.query, a, exam, answers, { now: new Date(), late });
       r.receipt = crypto.createHash('sha256').update(p.id + ':' + a.id + ':' + JSON.stringify(answers)).digest('hex').slice(0, 6).toUpperCase();
       await t.query('UPDATE attempts SET receipt = $1 WHERE id = $2', [r.receipt, a.id]);
       await t.query('UPDATE papers SET keyed_at = now() WHERE id = $1', [p.id]);
-      await t.query('INSERT INTO violations (attempt_id, event, detail) VALUES ($1, $2, $3)', [a.id, 'KEYIN', 'Answers keyed in (' + Object.keys(answers).length + ' answered)' +
+      await t.query('INSERT INTO violations (attempt_id, event, detail) VALUES ($1, $2, $3)', [a.id, 'KEYIN', 'Answers keyed in' + (sc.teacher ? ' by the teacher' : '') + ' (' + Object.keys(answers).length + ' answered)' +
         (late ? '; CHECK: sent ' + Math.round((Date.now() - new Date(a.deadline).getTime()) / 60000) + ' min after the key-in time limit' : b.timeUp ? '; sent by itself when the key-in time was up' : '') + '.']);
       return r;
     });
@@ -436,6 +478,14 @@ keyin.post('/', async (req, res) => {
   }
   throw fail(400, 'BAD_ACTION', 'Unknown action.');
 });
+
+/** Runs a reader call; its problems become friendly errors for the page. */
+async function readOrFail(fn) {
+  try { return await fn(); } catch (e) {
+    if (e instanceof reader.ReadError) throw fail(503, 'READ_FAILED', e.message);
+    throw e;
+  }
+}
 
 /** A question's picture during key-in (only while that attempt is open). */
 keyin.get('/image', async (req, res) => {

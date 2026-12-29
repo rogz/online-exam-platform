@@ -59,7 +59,8 @@ function createApp() {
   const api = express.Router();
   api.use(auth.loadUser);
   api.use('/attempt', require('./src/routes/attempt')); // has its own body parsing (sendBeacon support)
-  api.use(express.json({ limit: '1mb' }));
+  const json1mb = express.json({ limit: '1mb' });
+  api.use((req, res, next) => (req.path === '/keyin' || req.path === '/keyin/' ? next() : json1mb(req, res, next))); // key-in parses its own (photos of pages)
   // Safe Exam Browser's JavaScript API (SEB for Mac/iPad with the modern engine): verify its Config Key, remember it like the header
   api.post('/seb-key', (req, res) => {
     const b = req.body || {};

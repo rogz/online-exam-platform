@@ -27,6 +27,7 @@ const DEFAULTS = {
   supportContact: '',
   updatesPaused: false,                // exam week: site updates wait until this is turned off (see deploy/remote-deploy.sh)
   sebStrict: false,                    // Strict exams: accept Safe Exam Browser only when its Config Key matches (see src/seb.js)
+  paperReadModel: '',                  // Gemini model that reads paper photos (src/paper-reader.js); empty = its default, changed by itself when retired
   dbLimitMb: 512,                      // the database plan's size limit, for the storage monitor (Neon free plan: 512 MB)
   // PayMongo checkout (GCash, Maya, cards, QR Ph); also needs PAYMONGO_SECRET_KEY on the server (see src/paymongo.js)
   paymongoEnabled: false,

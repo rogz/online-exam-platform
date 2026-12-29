@@ -70,6 +70,7 @@ const DEFAULT_OPTIONS = {
   paperFlagLeave: true,    // key-in: note each time the student leaves the key-in page (another tab or app); never stops them
   paperStationOnly: false, // key-in only at a key-in station link (not from the students' own accounts)
   paperKeyinMinutes: 0,    // key-in time limit in minutes, counted from "Yes, this is me" (0 = none)
+  paperScan: true,         // key-in: students can scan their paper with the camera; AI fills in the answers, they check them (needs GEMINI_API_KEY)
   paperTypeEssays: false,  // key-in: students also type their essays (copied from the paper; the teacher checks them against it)
   parts: [],               // optional parts: [{ title, instructions, types: ['MC', 'TF'], topics: ['bonus'], bonus }, …]; numbering restarts in each part
 };
@@ -175,6 +176,7 @@ function examOptions(raw) {
     paperStationOnly: o.paperStationOnly === true,
     paperKeyinMinutes: Math.max(0, Math.min(180, Math.round(Number(o.paperKeyinMinutes) || 0))),
     paperTypeEssays: o.paperTypeEssays === true,
+    paperScan: o.paperScan !== false,
     parts: normParts(o.parts),
   };
 }

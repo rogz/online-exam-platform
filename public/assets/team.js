@@ -196,7 +196,8 @@
         <button type="button" class="btn" id="classList"${have.length ? '' : ' disabled'}>🖨 Class list with codes</button>
         ${g.sets ? `<button type="button" class="btn" id="setKeys"${have.length ? '' : ' disabled'}>🔑 Answer keys (per set)</button>` : ''}
         <a class="btn" href="/api/teacher/exams/${examId}/papers.csv"${have.length ? '' : ' hidden'}>⬇ Class list (CSV)</a>
-        <button type="button" class="btn" id="stations">💻 Key-in station link</button></div>
+        <button type="button" class="btn" id="stations">💻 Key-in station link</button>
+        <a class="btn" id="scanKeyin" href="/keyin?exam=${examId}" target="_blank" rel="noopener"${have.length ? '' : ' hidden'} title="Upload photos or scans (images or PDF) of the answered papers: the AI fills in each student's answers, you check them and submit">📷 Key in from photos or scans</a></div>
       <div id="paperProgress" class="small" style="margin-top:6px" hidden></div>
       ${r.exam.published ? '' : '<div class="note warn small" style="margin-top:8px">Publish the exam before exam day: students can only key in their answers while it is published and open.</div>'}
       <details style="margin-top:10px"${have.length && have.length < 60 ? '' : ''}><summary class="small" style="cursor:pointer">Students and their codes</summary>

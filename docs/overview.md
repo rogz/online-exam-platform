@@ -304,6 +304,25 @@ For departmental exams (several sections of one course, 200+ students): one teac
     paper. Off: essays stay on the paper and anything sent for an essay is dropped by the server.
   Decision: these replace "no integrity checks at key-in" — the key-in page shows the question text, so without them
   a student keying in from their own account later could look up or re-solve answers.
+- **Reading answers from photos or scans** (`src/paper-reader.js`, Google Gemini through its OpenAI-style endpoint,
+  `GEMINI_API_KEY` in `~/exam-wizard/.env`; model in the setting `paperReadModel`, default `gemini-3.5-flash`, switched by
+  itself to a current "flash" model when Google retires it). Owner's decisions: **the printed paper format stays as it is**
+  (no bubble sheet); **free Gemini key** (on the free plan Google may use the photos; daily/minute limits); **both** the
+  student and the teacher can scan. The AI only copies what is written (never solves), unreadable = left empty; MC letters,
+  T/F, single blanks and problem boxes (essays only with *Students also type their essays*). A person always checks:
+  answers read from photos are marked "read from the photo: check it" until changed.
+  - **Student at the key-in station** (exam option *Students can scan their paper with the camera*, `paperScan`, on by
+    default; shown only when the key is set): a **Scan your paper** box on the answer screen — camera (back camera on
+    phones) or *Choose photos or PDF*; *Read the answers* → `POST /api/keyin {action:'read', images}` (JPEG data URLs,
+    ≤ 2000 px, ≤ 12 pages; the key-in router parses its own JSON up to 30 MB). At most 5 reads per paper (teacher 20).
+  - **Teacher**: Results → Papers → **📷 Key in from photos or scans** opens `/keyin?exam=ID` signed in (teacher mode: no
+    photo of the person, no time limit or window, no leave flags; logged "keyed in by the teacher"). Upload a whole stack
+    (JPG/PNG/PDF, any order; PDFs are turned into page images in the browser with pdf.js, `public/vendor/pdfjs/`):
+    each page → `action:'findcode'` (AI reads the code printed on every page) → a list of papers with their pages, plus
+    pages whose code wasn't readable (type the code to add them). *Key in* opens the paper and reads its pages at once.
+  - The page photos are kept with the attempt (`attempt_snapshots.kind = 'page'`, event PAGE; deleted with the camera
+    pictures 30 days after the exam closes) and shown in Answers → *Photos of the paper*; event `PAGE_READ` says how many
+    answers the AI read. Tests use a stand-in reader (`reader.setMock`).
 
 ### Home page (`public/index.html`)
 - Sections: student dashboard picture, how it works, security levels, **NEW: teaching teams and departmental exams**

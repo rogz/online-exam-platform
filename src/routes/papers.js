@@ -276,6 +276,29 @@ teacher.get('/exams/:id/papers.csv', async (req, res) => {
   res.set('Content-Type', 'text/csv; charset=utf-8').set('Content-Disposition', 'attachment; filename="' + safe + '_class_list.csv"').send(toCsv(out));
 });
 
+/**
+ * A CSV for typing the answers of every paper (the teacher keys them in from it on the key-in page): one row per paper,
+ * one column per number as printed on the papers ("Part I No. 1"); MC = the letter on that student's paper, T/F, the
+ * answer of a blank, several blanks separated by " ; ".
+ */
+teacher.get('/exams/:id/papers/answers.csv', async (req, res) => {
+  const x = await ownExam(req.params.id, req.user.id);
+  const exam = core.examConfig(x);
+  const pool = await poolOf((s2, p2) => db.query(s2, p2), exam);
+  const byId = new Map(pool.map((q) => [q.id, q]));
+  const papers = await db.many(`SELECT p.*, u.name FROM papers p JOIN users u ON u.id = p.student_id WHERE p.exam_id = $1 AND NOT p.replaced ORDER BY lower(u.name)`, [x.id]);
+  const cols = [], seen = new Set();
+  const rows = papers.map((p) => {
+    const items = paperItems(exam, byId, p, () => '');
+    const lab = reader.labels(items, exam.options.parts);
+    lab.forEach((l, i) => { if (items[i].type === 'ESSAY' && !exam.options.paperTypeEssays) return; if (!seen.has(l)) { seen.add(l); cols.push(l); } });
+    return p;
+  });
+  const out = [['Paper code', 'Name'].concat(cols)].concat(rows.map((p) => [p.code, p.name].concat(cols.map(() => ''))));
+  const safe = (x.title + ' ' + (x.class_section || x.class_name)).replace(/[^\w.-]+/g, '_').slice(0, 80);
+  res.set('Content-Type', 'text/csv; charset=utf-8').set('Content-Disposition', 'attachment; filename="' + safe + '_answers.csv"').send(toCsv(out));
+});
+
 /** Key-in station links: open on the laptops in the room (no sign-in); only this exam; until the time chosen. */
 teacher.post('/exams/:id/keyin-links', async (req, res) => {
   const x = await ownExam(req.params.id, req.user.id);
@@ -422,6 +445,23 @@ keyin.post('/', async (req, res) => {
     return res.json({ ok: true, attemptId: a.id, title: x.title, name: p.name, code: p.code, parts: exam.options.parts, questions: items,
       deadline: sc.teacher ? null : a.deadline || null, serverNow: new Date(), flagLeave: exam.options.paperFlagLeave && !sc.teacher, typeEssays: exam.options.paperTypeEssays,
       scan: reader.configured() && (exam.options.paperScan || !!sc.teacher), teacher: !!sc.teacher });
+  }
+  if (b.action === 'table') {
+    // one row of the teacher's CSV of answers ({ "Part I No. 1": "B", … }) → answers, for the teacher to check before saving
+    if (!sc.teacher) throw fail(403, 'FORBIDDEN', 'Only the teacher can do this.');
+    if (!isUuid(b.attemptId)) throw fail(400, 'BAD_INPUT', 'Open the paper again.');
+    const a = await db.one(`SELECT * FROM attempts WHERE id = $1 AND paper_id = $2`, [b.attemptId, p.id]);
+    if (!a || a.status !== 'IN_PROGRESS') throw fail(409, 'DONE', 'These answers were already keyed in.');
+    const row = b.row && typeof b.row === 'object' && !Array.isArray(b.row) ? b.row : {};
+    const norm = (k) => String(k).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const byLabel = new Map(Object.keys(row).map((k) => [norm(k), row[k]]));
+    const pool = await poolOf((s2, p2) => db.query(s2, p2), exam);
+    const items = paperItems(exam, new Map(pool.map((q) => [q.id, q])), p, () => '');
+    const lab = reader.labels(items, exam.options.parts);
+    const got = reader.toAnswers(items, (q, i) => byLabel.get(norm(lab[i])), { essays: exam.options.paperTypeEssays });
+    await db.query('INSERT INTO violations (attempt_id, event, detail) VALUES ($1, $2, $3)', [a.id, 'KEYIN',
+      'The teacher filled in ' + got.read + ' of ' + got.total + ' answers from a CSV file, to be checked before saving.']);
+    return res.json({ ok: true, answers: got.answers, read: got.read, total: got.total });
   }
   if (b.action === 'read') {
     // photos of the paper's pages → the answers written on them (AI); the person keying in checks them before submitting

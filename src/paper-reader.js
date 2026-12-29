@@ -138,11 +138,22 @@ async function readAnswers(items, parts, images, { essays } = {}) {
   const reply = mock ? await mock('answers', { items, images, refs: asked.map((a) => a.ref) })
     : await ask('You copy handwritten answers from photos of exam papers into JSON, exactly as written. You never solve the questions.', [{ type: 'text', text: prompt }, ...images.map(imagePart)], 1500 + asked.length * 60);
   const got = (reply && reply.answers && typeof reply.answers === 'object') ? reply.answers : {};
+  return toAnswers(items, (q, i) => got['q' + (i + 1)], { essays });
+}
+
+/**
+ * Turns written answers (valueAt(question, index): a letter, T/F, text, or a list / "a ; b ; c" for several blanks) into
+ * answers as the key-in page stores them. Used for the AI's reading and for a CSV of answers typed by the teacher.
+ */
+function toAnswers(items, valueAt, { essays } = {}) {
   const answers = {};
-  let read = 0;
+  let read = 0, total = 0;
   const txt = (v) => (v === null || v === undefined ? '' : String(Array.isArray(v) ? v.join(' ') : v).trim().slice(0, 2000));
-  asked.forEach(({ ref, q, nb }) => {
-    const v = got[ref];
+  items.forEach((q, i) => {
+    const nb = blanksOf(q);
+    if (q.type === 'ESSAY' && !essays) return;
+    total++;
+    const v = valueAt(q, i);
     if (q.type === 'MC') {
       const L = txt(v).toUpperCase().replace(/[^A-Z]/g, '');
       const c = L.length === 1 && q.choices[L.charCodeAt(0) - 65];
@@ -151,14 +162,15 @@ async function readAnswers(items, parts, images, { essays } = {}) {
       const t = txt(v).toUpperCase();
       if (/^(T|TRUE|TAMA)\.?$/.test(t)) { answers[q.id] = 'TRUE'; read++; } else if (/^(F|FALSE|MALI)\.?$/.test(t)) { answers[q.id] = 'FALSE'; read++; }
     } else if (nb > 1) {
-      const arr = Array.from({ length: nb }, (_, k) => txt(Array.isArray(v) ? v[k] : k === 0 ? v : ''));
+      const list = Array.isArray(v) ? v : typeof v === 'string' && v.includes(';') ? v.split(';') : [v];
+      const arr = Array.from({ length: nb }, (_, k) => txt(list[k]));
       if (arr.some(Boolean)) { answers[q.id] = JSON.stringify(arr); read++; }
     } else {
       const t = txt(v);
       if (t) { answers[q.id] = t; read++; }
     }
   });
-  return { answers, read, total: asked.length };
+  return { answers, read, total };
 }
 
-module.exports = { configured, readCode, readAnswers, labels, setMock, ReadError, lastError: () => lastError };
+module.exports = { configured, readCode, readAnswers, toAnswers, labels, setMock, ReadError, lastError: () => lastError };

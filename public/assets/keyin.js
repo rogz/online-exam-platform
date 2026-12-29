@@ -105,8 +105,14 @@
       deadlineMs: r.deadline ? new Date(r.deadline).getTime() - (new Date(r.serverNow).getTime() - Date.now()) : 0 });
     const g = batch && batch.groups.get(cur.code);
     if (g) cur.pages = g.pages.slice();
+    if (g && g.row) {
+      const t = await api({ action: 'table', code: cur.code, attemptId: cur.attemptId, row: g.row });
+      Object.assign(cur.answers, t.answers); Object.keys(t.answers).forEach((id) => cur.aiIds.add(id));
+      cur.fillFrom = 'the CSV';
+      cur.scanNote = '<span class="aitag">From the CSV</span> ' + t.read + ' of ' + t.total + ' answers were filled in from your file (marked "check it"). <b>Compare each one with the paper</b>, then save.';
+    }
     answerScreen(); tick();
-    if (g && cur.scan && cur.pages.length) readPages();
+    if (g && cur.scan && cur.pages.length && !g.row) readPages();
   }
 
   // ── 3. The answers ──
@@ -132,7 +138,7 @@
         ${cur.flagLeave ? '<br><b>Stay on this page</b> until you submit: leaving it (another tab or app) is noted for your teacher.' : ''}
         ${cur.deadlineMs ? '<br>When the time is up, what you have typed is sent by itself.' : ''}</div>
       ${leftNote()}
-      ${cur.scan ? scanHtml() : ''}
+      ${cur.scan ? scanHtml() : cur.scanNote ? '<div class="scanbox small">' + cur.scanNote + '</div>' : ''}
       <div id="qs"></div>
       <div class="sticky-bar"><span class="small muted" id="count"></span>${timerEl()}<button class="btn primary big" id="review">Check my answers</button></div>`;
     const box = $('#qs');
@@ -141,7 +147,7 @@
       if (nb.first) { const h = document.createElement('h2'); h.className = 'part-title'; EWQ.setText(h, nb.part.title); box.appendChild(h); }
       const d = document.createElement('div'); d.className = 'kq' + (cur.aiIds.has(q.id) ? ' ai' : ''); d.dataset.id = q.id;
       const head = document.createElement('div');
-      head.innerHTML = `<span class="kn">${nb.n}.</span><span class="kmeta">${q.points}${q.bonus ? ' bonus' : ''} pt${q.points === 1 ? '' : 's'}</span>${cur.aiIds.has(q.id) ? ' <span class="aitag">read from the photo: check it</span>' : ''}`;
+      head.innerHTML = `<span class="kn">${nb.n}.</span><span class="kmeta">${q.points}${q.bonus ? ' bonus' : ''} pt${q.points === 1 ? '' : 's'}</span>${cur.aiIds.has(q.id) ? ' <span class="aitag">from ' + (cur.fillFrom || 'the photo') + ': check it</span>' : ''}`;
       d.addEventListener('input', () => { if (cur.aiIds.delete(q.id)) { d.classList.remove('ai'); const t = d.querySelector('.aitag'); if (t) t.remove(); } });
       d.appendChild(head);
       const nBlanks = q.type === 'FIB' ? (q.text.match(/_{3,}/g) || []).length : 0;
@@ -234,7 +240,7 @@
       ${leftNote()}
       ${empty ? `<div class="notice warn">${empty} not answered. Go back if you have an answer for ${empty === 1 ? 'it' : 'them'} on your paper.</div>` : ''}
       <table class="review" style="width:100%;border-collapse:collapse"><tbody>
-      ${cur.questions.map((q, i) => `<tr><td style="white-space:nowrap">${esc(label(nbs[i]))}</td><td>${shown(q) || '<span class="none">not answered</span>'}${cur.aiIds.has(q.id) ? ' <span class="aitag">read from the photo</span>' : ''}</td></tr>`).join('')}
+      ${cur.questions.map((q, i) => `<tr><td style="white-space:nowrap">${esc(label(nbs[i]))}</td><td>${shown(q) || '<span class="none">not answered</span>'}${cur.aiIds.has(q.id) ? ' <span class="aitag">from ' + (cur.fillFrom || 'the photo') + '</span>' : ''}</td></tr>`).join('')}
       </tbody></table>
       <div id="kerr" class="notice bad" hidden></div>
       <div class="sticky-bar"><button class="btn big" id="back">← Go back and fix</button>${timerEl()}<button class="btn primary big" id="send">Submit my answers</button></div>`;
@@ -349,7 +355,7 @@
       const r = await api({ action: 'read', code: cur.code, attemptId: cur.attemptId, images: cur.pages.map((p) => p.url) });
       if (!cur) return;
       Object.assign(cur.answers, r.answers);
-      Object.keys(r.answers).forEach((id) => cur.aiIds.add(id));
+      Object.keys(r.answers).forEach((id) => cur.aiIds.add(id)); cur.fillFrom = 'the photo';
       cur.scanNote = '<span class="aitag">Done</span> ' + r.read + ' of ' + r.total + ' answers were read from the photos and filled in below (marked "check it"). <b>Compare each one with the paper</b> and fix any mistake; type the ones left empty.';
       stopCam(); answerScreen();
     } catch (x) {
@@ -363,10 +369,14 @@
     const up = `<div class="scanbox">${hello.scan ? `<b>Upload photos or scans of the answered papers</b> <span class="small muted">(JPG, PNG or PDF; many files and many papers at once, in any order).
         Each page is matched to its student by the paper code on it. Then open each paper: its answers are filled in from the pages, you check them and save.</span>
       <div style="margin-top:8px"><label class="btn primary" style="cursor:pointer">Choose files<input type="file" id="batchFiles" accept="image/*,application/pdf" multiple hidden></label></div>`
-      : '<b>Reading papers from photos is not set up on this site yet.</b> <span class="small muted">The site needs a Gemini key on the server (GEMINI_API_KEY). You can still key in papers by typing their code below.</span>'}
+      : '<b>Reading papers from photos is not set up on this site yet.</b> <span class="small muted">The site needs a Gemini key on the server (GEMINI_API_KEY). You can still key in papers from a CSV or by typing their code below.</span>'}
+      <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line,#d8dee6)"><b>Or type the answers in a spreadsheet (CSV)</b> <span class="small muted">One row per paper, one column per number as printed on the papers.
+        Multiple choice: the letter on that student's paper; true/false: T or F; a blank: the answer; several blanks in one number: separated by ; (e.g. 4 A ; 20 ; 0.5). Leave empty what was not answered.</span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><a class="btn" href="/api/teacher/exams/${encodeURIComponent(examParam)}/papers/answers.csv">⬇ Download the CSV template</a>
+        <label class="btn primary" style="cursor:pointer">Upload the filled-in CSV<input type="file" id="csvFile" accept=".csv,text/csv" hidden></label></div></div>
       <div id="batchMsg" class="small" style="margin-top:6px">${batch && batch.msg ? batch.msg : ''}</div></div>`;
     if (!batch || (!batch.groups.size && !batch.unknown.length)) return up;
-    const rows = [...batch.groups.values()].sort((a, b) => String(a.name).localeCompare(String(b.name))).map((g) => `<tr><td><b>${esc(g.name)}</b></td><td class="mono">${esc(g.code)}</td><td>${g.pages.length}</td>
+    const rows = [...batch.groups.values()].sort((a, b) => String(a.name).localeCompare(String(b.name))).map((g) => `<tr><td><b>${esc(g.name)}</b></td><td class="mono">${esc(g.code)}</td><td>${g.pages.length}${g.row ? ' <span class="aitag">CSV</span>' : ''}</td>
       <td>${g.keyed ? '<span class="aitag" style="background:#e3f4e8;color:#1e7a3c">keyed in ✓</span>' : `<button type="button" class="btn primary small" data-bopen="${esc(g.code)}">Key in</button>`}</td></tr>`).join('');
     const unk = batch.unknown.map((u, i) => `<div class="thumb wide"><img src="${u.url}" alt="Page without a readable code"><div class="small">${esc(u.label)}${u.seen ? '<br>Code read: ' + esc(u.seen) : ''}</div>
       <input type="text" data-ucode="${i}" placeholder="Code" maxlength="12" style="width:110px"> <button type="button" class="btn small" data-uadd="${i}">Add to this paper</button></div>`).join('');
@@ -398,6 +408,30 @@
       batch.msg = pages.length + ' page' + (pages.length === 1 ? '' : 's') + ' sorted into ' + batch.groups.size + ' paper' + (batch.groups.size === 1 ? '' : 's') + '.';
       codeScreen();
     };
+    const cf = $('#csvFile');
+    if (cf) cf.onchange = async (e) => {
+      const file = e.target.files[0]; if (!file) return;
+      batch = batch || { groups: new Map(), unknown: [], msg: '' };
+      const msg = (t) => { batch.msg = t; const m = $('#batchMsg'); if (m) m.innerHTML = t; };
+      const rows = parseCsv((await file.text()).replace(/^\uFEFF/, ''));
+      const head = (rows.shift() || []).map((h) => String(h).trim());
+      const ci = head.findIndex((h) => /code/i.test(h));
+      if (ci < 0) { msg('<span style="color:var(--bad,#c0392b)">The CSV needs a "Paper code" column. Download the template to see the format.</span>'); return; }
+      let added = 0; const bad = [];
+      for (const r of rows) {
+        if (!r.some((c) => String(c).trim())) continue;
+        const raw = String(r[ci] || '').trim(); if (!raw) continue;
+        const row = {}; head.forEach((h, k) => { if (k !== ci && !/^name$/i.test(h) && h) row[h] = r[k] === undefined ? '' : r[k]; });
+        msg('Checking paper ' + esc(raw) + '…');
+        try {
+          const lk = await api({ action: 'lookup', code: raw });
+          const g = batch.groups.get(lk.code) || { code: lk.code, name: lk.name, keyed: !!lk.done, pages: [] };
+          g.row = row; batch.groups.set(lk.code, g); added++;
+        } catch (x) { bad.push(raw + ': ' + x.message); }
+      }
+      batch.msg = added + ' paper' + (added === 1 ? '' : 's') + ' loaded from the CSV. Open each one to check its answers and save.' + (bad.length ? '<br><span style="color:var(--bad,#c0392b)">Not loaded: ' + bad.map(esc).join('<br>') + '</span>' : '');
+      codeScreen();
+    };
     document.querySelectorAll('[data-bopen]').forEach((b) => { b.onclick = async () => {
       b.disabled = true;
       try { const r = await api({ action: 'lookup', code: b.dataset.bopen }); if (r.done) { batch.groups.get(b.dataset.bopen).keyed = true; codeScreen(); return; } await confirmScreen(r); }
@@ -411,6 +445,22 @@
         g.pages.push(batch.unknown[i]); batch.groups.set(r.code, g); batch.unknown.splice(i, 1); codeScreen();
       } catch (x) { alert(x.message); }
     }; });
+  }
+
+  /** A CSV file's rows (quoted fields, commas and line breaks inside quotes). */
+  function parseCsv(text) {
+    const rows = []; let row = [], f = '', q = false;
+    const sep = (text.split('\n')[0].split(';').length > text.split('\n')[0].split(',').length) ? ';' : ',';
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+      else if (c === '"') q = true;
+      else if (c === sep) { row.push(f); f = ''; }
+      else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; }
+      else f += c;
+    }
+    if (f || row.length) { row.push(f); rows.push(row); }
+    return rows;
   }
 
   // ── Key-in time limit: a countdown; at zero, what was typed is sent by itself ──

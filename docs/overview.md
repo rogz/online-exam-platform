@@ -315,11 +315,18 @@ For departmental exams (several sections of one course, 200+ students): one teac
     default; shown only when the key is set): a **Scan your paper** box on the answer screen — camera (back camera on
     phones) or *Choose photos or PDF*; *Read the answers* → `POST /api/keyin {action:'read', images}` (JPEG data URLs,
     ≤ 2000 px, ≤ 12 pages; the key-in router parses its own JSON up to 30 MB). At most 5 reads per paper (teacher 20).
-  - **Teacher**: Results → Papers → **📷 Key in from photos or scans** opens `/keyin?exam=ID` signed in (teacher mode: no
+  - **Teacher**: Results → Papers → **📷 Key in from scans or CSV** opens `/keyin?exam=ID` signed in (teacher mode: no
     photo of the person, no time limit or window, no leave flags; logged "keyed in by the teacher"). Upload a whole stack
     (JPG/PNG/PDF, any order; PDFs are turned into page images in the browser with pdf.js, `public/vendor/pdfjs/`):
     each page → `action:'findcode'` (AI reads the code printed on every page) → a list of papers with their pages, plus
     pages whose code wasn't readable (type the code to add them). *Key in* opens the paper and reads its pages at once.
+  - **CSV of answers typed by the teacher** (owner's request: scan/read the papers themselves, least typing, only verify):
+    on the same teacher page, *Download the CSV template* (`GET …/papers/answers.csv`: one row per paper with code and
+    name, one column per number as printed, e.g. "Part I No. 1", from `reader.labels`; essays only with typed essays) →
+    fill in (MC = the letter on that student's paper, T/F, blank answer, several blanks separated by ";") → *Upload the
+    filled-in CSV* (parsed in the browser, `,` or `;` separated; each code checked with `lookup`) → the papers appear in
+    the list (tag CSV); *Key in* fills that paper's answers (`action:'table'`, `reader.toAnswers`), marked "from the CSV:
+    check it", and the teacher compares with the paper and saves. Works without the Gemini key.
   - The page photos are kept with the attempt (`attempt_snapshots.kind = 'page'`, event PAGE; deleted with the camera
     pictures 30 days after the exam closes) and shown in Answers → *Photos of the paper*; event `PAGE_READ` says how many
     answers the AI read. Tests use a stand-in reader (`reader.setMock`).

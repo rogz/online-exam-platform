@@ -2397,6 +2397,21 @@ fs.mkdirSync(SHOTS, { recursive: true });
       'the teacher uploads scans: the page is sorted to Rosa\'s paper, shown as already keyed in');
     await shot(ana, '65b-keyin-from-scans');
     reader.setMock(null);
+    // a CSV of answers typed by the teacher: template with every paper and the numbers as printed
+    const tpl = await ana.evaluate(async (u) => (await fetch(u)).text(), '/api/teacher/exams/' + anaX + '/papers/answers.csv');
+    const tplRows = parseCsv(tpl.replace(/^\uFEFF/, ''));
+    ok(tplRows[0].join('|').startsWith('Paper code|Name|Part I No. 1|Part I No. 2|Part I No. 3|Part II No. 1') && tplRows.some((r) => r[0] === rosaPaper.code && r[1] === 'Rosa Lim'),
+      'the CSV template lists each paper with the numbers as printed (' + tplRows[0].slice(2).join(', ') + ')');
+    const csvItems = [{ id: 'm', type: 'MC', text: 'x', choices: [{ key: 'k0' }, { key: 'k1' }, { key: 'k2' }], part: 0 }, { id: 't', type: 'TF', text: 'y', part: 0 },
+      { id: 'p', type: 'FIB', text: 'a ___ b ___ c ___', part: 1 }, { id: 'e', type: 'ESSAY', text: 'z', part: 1 }];
+    const csvLab = reader.labels(csvItems, [{ title: 'Part I – Objective' }, { title: 'Part II – Problems' }]);
+    const row = { 'Part I No. 1': 'c', 'Part I No. 2': 'F', 'Part II No. 1': '4 A ; ; 0.5', 'Part II No. 2': 'essay text' };
+    const ta = reader.toAnswers(csvItems, (q, i) => row[csvLab[i]]);
+    ok(ta.answers.m === 'k2' && ta.answers.t === 'FALSE' && ta.answers.p === JSON.stringify(['4 A', '', '0.5']) && !('e' in ta.answers) && ta.read === 3 && ta.total === 3,
+      'a CSV row becomes answers: letter → that paper\'s choice, T/F, blanks split at ";", essays left on the paper');
+    await ana.setInputFiles('#csvFile', [{ name: 'answers.csv', mimeType: 'text/csv', buffer: Buffer.from(tpl) }]);
+    await ana.waitForFunction(() => /loaded from the CSV/.test(document.querySelector('#batchMsg').textContent));
+    ok((await ana.textContent('table.review')).includes('CSV') && (await ana.textContent('#batchMsg')).includes('1 paper loaded from the CSV'), 'the filled-in CSV is uploaded on the key-in page; each paper is listed to check and save');
     const res = await get(ana, '/api/teacher/exams/' + anaX + '/results');
     ok(res.attempts.length === 1 && res.attempts[0].paper_code === rosaPaper.code, 'Ana\'s Results show the keyed-in paper; Maria\'s results are separate');
     ok(!(await get(teacher, '/api/teacher/exams/' + px.id + '/results')).attempts.some((a) => a.paper_id === rosaPaper.id), 'Maria does not see Ana\'s students');

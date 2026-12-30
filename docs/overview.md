@@ -330,6 +330,11 @@ For departmental exams (several sections of one course, 200+ students): one teac
     filled-in CSV* (parsed in the browser, `,` or `;` separated; each code checked with `lookup`) → the papers appear in
     the list (tag CSV); *Key in* fills that paper's answers (`action:'table'`, `reader.toAnswers`), marked "from the CSV:
     check it", and the teacher compares with the paper and saves. Works without the Gemini key.
+    Several blanks may be written "a) 202; b) 0.17; c) 5": the labels are taken off and each answer goes under its letter.
+  - **Key in again** (teacher only): a paper already keyed in shows *Key in again* (list, or "Already keyed in" screen) →
+    `again: true` on open/table/read/submit; the same attempt is regraded (old responses deleted except essays already
+    graded, then the score is recalculated; submitted time kept); event "Answers keyed in again by the teacher (score
+    was …, now …)". Owner's request after a CSV with "a) …" labels was keyed in with the labels in the answers.
   - The page photos are kept with the attempt (`attempt_snapshots.kind = 'page'`, event PAGE; deleted with the camera
     pictures 30 days after the exam closes) and shown in Answers → *Photos of the paper*; event `PAGE_READ` says how many
     answers the AI read. Tests use a stand-in reader (`reader.setMock`).

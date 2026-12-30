@@ -415,12 +415,15 @@ keyin.post('/', async (req, res) => {
       code: p.code, set: exam.options.paperHideSet ? '' : p.set_label || '', done: prior ? { at: prior.submitted_at } : null, photo: exam.options.paperPhoto && !sc.teacher,
       minutes: sc.teacher ? 0 : exam.options.paperKeyinMinutes, flagLeave: exam.options.paperFlagLeave && !sc.teacher, teacher: !!sc.teacher });
   }
-  if (prior) throw fail(409, 'DONE', 'The answers of this paper were already keyed in (' + fmtDate(prior.submitted_at, (await getSettings()).timeZone) + '). If this is wrong, ask your teacher.');
+  const again = !!(sc.teacher && b.again && prior); // the teacher keys in an already keyed-in paper again (replaces its answers)
+  if (prior && !again) throw fail(409, 'DONE', 'The answers of this paper were already keyed in (' + fmtDate(prior.submitted_at, (await getSettings()).timeZone) + '). If this is wrong, ask your teacher.');
   if (b.action === 'open') {
     // "Yes, this is me": an attempt is opened (or reopened) with the student's photo; the questions of the paper come back
     const env = b.env || {};
-    let a = await db.one(`SELECT * FROM attempts WHERE paper_id = $1 AND status = 'IN_PROGRESS' ORDER BY started_at DESC LIMIT 1`, [p.id]);
-    if (!a) {
+    let a = again ? prior : await db.one(`SELECT * FROM attempts WHERE paper_id = $1 AND status = 'IN_PROGRESS' ORDER BY started_at DESC LIMIT 1`, [p.id]);
+    if (again) {
+      // the saved answers stay as they are until the new ones are submitted
+    } else if (!a) {
       // with a key-in time limit, the clock starts now (opening the paper again later does not restart it)
       const mins = sc.teacher ? 0 : exam.options.paperKeyinMinutes;
       a = await db.one(`INSERT INTO attempts (exam_id, student_id, status, user_agent, device, last_seen, paper_id, fixed_question_ids, deadline)
@@ -430,7 +433,7 @@ keyin.post('/', async (req, res) => {
       throw fail(403, 'TIME_UP', 'The time for keying in this paper is up. Ask your teacher: they can give you more time (Results → this student → Help).');
     }
     const where = sc.teacher ? 'the teacher\'s account (' + sc.teacherName + ')' : sc.station ? 'a key-in station' + (sc.label ? ' (' + sc.label + ')' : '') : 'the student\'s own account';
-    await db.query('INSERT INTO violations (attempt_id, event, detail) VALUES ($1, $2, $3)', [a.id, 'KEYIN', 'Opened the paper ' + p.code + ' for keying in, at ' + where + '.']);
+    await db.query('INSERT INTO violations (attempt_id, event, detail) VALUES ($1, $2, $3)', [a.id, 'KEYIN', (again ? 'Opened the paper ' + p.code + ' again to replace its keyed-in answers (score then ' + a.score + ' / ' + a.max_score + '), at ' : 'Opened the paper ' + p.code + ' for keying in, at ') + where + '.']);
     const m = String(b.photo || '').match(/^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/);
     if (m) {
       const bytes = Buffer.from(m[1], 'base64');
@@ -444,14 +447,14 @@ keyin.post('/', async (req, res) => {
     const items = paperItems(exam, byId, p, (q) => '/api/keyin/image?a=' + a.id + '&q=' + q.id);
     return res.json({ ok: true, attemptId: a.id, title: x.title, name: p.name, code: p.code, parts: exam.options.parts, questions: items,
       deadline: sc.teacher ? null : a.deadline || null, serverNow: new Date(), flagLeave: exam.options.paperFlagLeave && !sc.teacher, typeEssays: exam.options.paperTypeEssays,
-      scan: reader.configured() && (exam.options.paperScan || !!sc.teacher), teacher: !!sc.teacher });
+      scan: reader.configured() && (exam.options.paperScan || !!sc.teacher), teacher: !!sc.teacher, again });
   }
   if (b.action === 'table') {
     // one row of the teacher's CSV of answers ({ "Part I No. 1": "B", … }) → answers, for the teacher to check before saving
     if (!sc.teacher) throw fail(403, 'FORBIDDEN', 'Only the teacher can do this.');
     if (!isUuid(b.attemptId)) throw fail(400, 'BAD_INPUT', 'Open the paper again.');
     const a = await db.one(`SELECT * FROM attempts WHERE id = $1 AND paper_id = $2`, [b.attemptId, p.id]);
-    if (!a || a.status !== 'IN_PROGRESS') throw fail(409, 'DONE', 'These answers were already keyed in.');
+    if (!a || (a.status !== 'IN_PROGRESS' && !(again && a.id === prior.id))) throw fail(409, 'DONE', 'These answers were already keyed in.');
     const row = b.row && typeof b.row === 'object' && !Array.isArray(b.row) ? b.row : {};
     const norm = (k) => String(k).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
     const byLabel = new Map(Object.keys(row).map((k) => [norm(k), row[k]]));
@@ -468,7 +471,7 @@ keyin.post('/', async (req, res) => {
     if (!sc.teacher && !exam.options.paperScan) throw fail(403, 'FORBIDDEN', 'Scanning the paper is turned off for this exam. Type your answers instead.');
     if (!isUuid(b.attemptId)) throw fail(400, 'BAD_INPUT', 'Open your paper again.');
     const a = await db.one(`SELECT * FROM attempts WHERE id = $1 AND paper_id = $2`, [b.attemptId, p.id]);
-    if (!a || a.status !== 'IN_PROGRESS') throw fail(409, 'DONE', 'These answers were already keyed in.');
+    if (!a || (a.status !== 'IN_PROGRESS' && !(again && a.id === prior.id))) throw fail(409, 'DONE', 'These answers were already keyed in.');
     const n = (await db.one(`SELECT count(*)::int AS n FROM violations WHERE attempt_id = $1 AND event = 'PAGE_READ'`, [a.id])).n;
     if (n >= (sc.teacher ? 20 : 5)) throw fail(429, 'TOO_MANY', 'The paper was already read ' + n + ' times. Type the remaining answers instead.');
     const images = pagePhotos(b.images, 12);
@@ -498,7 +501,11 @@ keyin.post('/', async (req, res) => {
     const out = await db.tx(async (t) => {
       const a = (await t.query('SELECT * FROM attempts WHERE id = $1 AND paper_id = $2 FOR UPDATE', [b.attemptId, p.id])).rows[0];
       if (!a) throw fail(404, 'NO_ATTEMPT', 'Open your paper again.');
-      if (a.status !== 'IN_PROGRESS') throw fail(409, 'DONE', 'These answers were already keyed in.');
+      const rekey = again && a.id === prior.id && a.status === 'SUBMITTED';
+      if (a.status !== 'IN_PROGRESS' && !rekey) throw fail(409, 'DONE', 'These answers were already keyed in.');
+      const before = rekey ? a.score + ' / ' + a.max_score : '';
+      // keying in again: the old answers go, except essays the teacher already graded (they keep their points)
+      if (rekey) await t.query(`DELETE FROM responses WHERE attempt_id = $1 AND NOT (type = 'ESSAY' AND points_earned IS NOT NULL)`, [a.id]);
       const answers = b.answers && typeof b.answers === 'object' && !Array.isArray(b.answers) ? b.answers : {};
       if (!exam.options.paperTypeEssays) {
         const essays = await t.query(`SELECT id FROM questions WHERE id = ANY($1::uuid[]) AND type = 'ESSAY'`, [p.question_ids]);
@@ -506,11 +513,15 @@ keyin.post('/', async (req, res) => {
       }
       // past the key-in time limit (2 minutes of grace for a slow connection): still graded, but marked Late for the teacher
       const late = !sc.teacher && !!a.deadline && Date.now() > new Date(a.deadline).getTime() + 120000;
-      const r = await require('./attempt').gradeAttempt(t.query, a, exam, answers, { now: new Date(), late });
+      const r = await require('./attempt').gradeAttempt(t.query, a, exam, answers, { now: rekey ? a.submitted_at : new Date(), late: rekey ? !!a.late : late });
+      if (rekey) {
+        await recalc(t.query, a.id);
+        Object.assign(r, (await t.query('SELECT score, max_score AS max, percent, pending_essays AS pending FROM attempts WHERE id = $1', [a.id])).rows[0]);
+      }
       r.receipt = crypto.createHash('sha256').update(p.id + ':' + a.id + ':' + JSON.stringify(answers)).digest('hex').slice(0, 6).toUpperCase();
       await t.query('UPDATE attempts SET receipt = $1 WHERE id = $2', [r.receipt, a.id]);
       await t.query('UPDATE papers SET keyed_at = now() WHERE id = $1', [p.id]);
-      await t.query('INSERT INTO violations (attempt_id, event, detail) VALUES ($1, $2, $3)', [a.id, 'KEYIN', 'Answers keyed in' + (sc.teacher ? ' by the teacher' : '') + ' (' + Object.keys(answers).length + ' answered)' +
+      await t.query('INSERT INTO violations (attempt_id, event, detail) VALUES ($1, $2, $3)', [a.id, 'KEYIN', (rekey ? 'Answers keyed in again by the teacher (score was ' + before + ', now ' + r.score + ' / ' + r.max + '; graded essays kept)' : 'Answers keyed in' + (sc.teacher ? ' by the teacher' : '')) + ' (' + Object.keys(answers).length + ' answered)' +
         (late ? '; CHECK: sent ' + Math.round((Date.now() - new Date(a.deadline).getTime()) / 60000) + ' min after the key-in time limit' : b.timeUp ? '; sent by itself when the key-in time was up' : '') + '.']);
       return r;
     });
@@ -518,6 +529,18 @@ keyin.post('/', async (req, res) => {
   }
   throw fail(400, 'BAD_ACTION', 'Unknown action.');
 });
+
+/** Score, total (without bonus), essays to grade and percent of an attempt from its saved answers (as in teacher.js). */
+async function recalc(query, attemptId) {
+  await query(`UPDATE attempts SET
+      score = (SELECT COALESCE(sum(points_earned), 0) FROM responses WHERE attempt_id = $1),
+      max_score = (SELECT COALESCE(sum(max_points), 0) FROM responses WHERE attempt_id = $1 AND NOT bonus),
+      pending_essays = (SELECT count(*) FROM responses WHERE attempt_id = $1 AND points_earned IS NULL),
+      percent = CASE WHEN (SELECT sum(max_points) FROM responses WHERE attempt_id = $1 AND NOT bonus) > 0
+                     THEN round(((SELECT COALESCE(sum(points_earned), 0) FROM responses WHERE attempt_id = $1)
+                           / (SELECT sum(max_points) FROM responses WHERE attempt_id = $1 AND NOT bonus) * 100)::numeric, 2)::float8 ELSE 0 END
+    WHERE id = $1`, [attemptId]);
+}
 
 /** Runs a reader call; its problems become friendly errors for the page. */
 async function readOrFail(fn) {

@@ -54,10 +54,14 @@
 
   // ── 2. Is this you? + photo ──
   async function confirmScreen(p) {
+    if (p.done && p.teacher && p.again) { cur = { code: p.code, name: p.name, photo: null }; await openPaper(null, '', true); return; }
     if (p.done) {
       screen.innerHTML = `<div class="center"><h1>Already keyed in</h1><p>The answers of the paper of <b>${esc(p.name)}</b> (${esc(p.code)}) were already received.</p>
-        <p class="muted">If this is wrong, tell your teacher.</p><button class="btn primary big" id="back">OK</button></div>`;
+        ${p.teacher ? `<p class="muted">To correct them, key this paper in again: the new answers replace the old ones and the score is recalculated. Essays you already graded keep their points.</p>
+          <p style="display:flex;gap:10px;justify-content:center"><button class="btn big" id="back">Back</button><button class="btn primary big" id="again">Key in again (replace the answers)</button></p></div>`
+        : `<p class="muted">If this is wrong, tell your teacher.</p><button class="btn primary big" id="back">OK</button></div>`}`;
       $('#back').onclick = () => codeScreen();
+      if ($('#again')) $('#again').onclick = async () => { cur = { code: p.code, name: p.name, photo: null }; try { await openPaper(null, '', true); } catch (x) { alert(x.message); } };
       return;
     }
     cur = { code: p.code, name: p.name, photo: null };
@@ -99,14 +103,14 @@
       try { await openPaper(photo, camProblem); } catch (x) { err(x.message); $('#yes').disabled = false; }
     };
   }
-  async function openPaper(photo, camProblem) {
-    const r = await api({ action: 'open', code: cur.code, photo, noPhoto: photo ? '' : camProblem || 'camera not ready', env: { userAgent: navigator.userAgent, device: deviceType() } });
+  async function openPaper(photo, camProblem, again) {
+    const r = await api({ action: 'open', code: cur.code, again: again || undefined, photo, noPhoto: photo ? '' : camProblem || 'camera not ready', env: { userAgent: navigator.userAgent, device: deviceType() } });
     Object.assign(cur, r, { answers: {}, leftN: 0, sending: false, pages: [], aiIds: new Set(),
       deadlineMs: r.deadline ? new Date(r.deadline).getTime() - (new Date(r.serverNow).getTime() - Date.now()) : 0 });
     const g = batch && batch.groups.get(cur.code);
     if (g) cur.pages = g.pages.slice();
     if (g && g.row) {
-      const t = await api({ action: 'table', code: cur.code, attemptId: cur.attemptId, row: g.row });
+      const t = await api({ action: 'table', code: cur.code, attemptId: cur.attemptId, again: cur.again || undefined, row: g.row });
       Object.assign(cur.answers, t.answers); Object.keys(t.answers).forEach((id) => cur.aiIds.add(id));
       cur.fillFrom = 'the CSV';
       cur.scanNote = '<span class="aitag">From the CSV</span> ' + t.read + ' of ' + t.total + ' answers were filled in from your file (marked "check it"). <b>Compare each one with the paper</b>, then save.';
@@ -134,6 +138,7 @@
     const nbs = numbers();
     screen.innerHTML = `<h1 style="margin-bottom:2px">${esc(cur.title)}</h1>
       <p class="muted" style="margin-top:0">${esc(cur.name)} · Paper ${esc(cur.code)}</p>
+      ${cur.again ? '<div class="notice warn"><b>Keying in again:</b> when you save, these answers replace the ones keyed in before and the score is recalculated. Essays you already graded keep their points.</div>' : ''}
       <div class="notice info">Copy each answer <b>from your paper</b>. The numbers and the letters of the choices are the same as on your paper. ${cur.typeEssays ? 'Type your essays <b>word for word</b> as on your paper; your teacher compares them with it.' : 'Essays and solutions stay on the paper; your teacher grades them there.'}
         ${cur.flagLeave ? '<br><b>Stay on this page</b> until you submit: leaving it (another tab or app) is noted for your teacher.' : ''}
         ${cur.deadlineMs ? '<br>When the time is up, what you have typed is sent by itself.' : ''}</div>
@@ -249,7 +254,7 @@
       inDialog = true; const yes = confirm('Submit your answers? You can\'t change them after this.'); inDialog = false;
       if (!yes || !cur || cur.sending) return;
       $('#send').disabled = true; err(''); cur.sending = true;
-      try { doneScreen(await api({ action: 'submit', code: cur.code, attemptId: cur.attemptId, answers: cur.answers })); }
+      try { doneScreen(await api({ action: 'submit', code: cur.code, attemptId: cur.attemptId, again: cur.again || undefined, answers: cur.answers })); }
       catch (x) { err(x.message); $('#send').disabled = false; if (cur) cur.sending = false; }
     };
     tick();
@@ -353,7 +358,7 @@
     const msg = $('#scanMsg'); if (msg) msg.textContent = 'Reading ' + cur.pages.length + ' page' + (cur.pages.length === 1 ? '' : 's') + '… (up to a minute)';
     try {
       const code = cur.code;
-      const r = await withWaits(() => api({ action: 'read', code: cur.code, attemptId: cur.attemptId, images: cur.pages.map((p) => p.url) }),
+      const r = await withWaits(() => api({ action: 'read', code: cur.code, attemptId: cur.attemptId, again: cur.again || undefined, images: cur.pages.map((p) => p.url) }),
         (t) => { const m = $('#scanMsg'); if (m && cur && cur.code === code) m.textContent = t; });
       if (!cur || cur.code !== code) return;
       Object.assign(cur.answers, r.answers);
@@ -379,7 +384,7 @@
       <div id="batchMsg" class="small" style="margin-top:6px">${batch && batch.msg ? batch.msg : ''}</div></div>`;
     if (!batch || (!batch.groups.size && !batch.unknown.length)) return up;
     const rows = [...batch.groups.values()].sort((a, b) => String(a.name).localeCompare(String(b.name))).map((g) => `<tr><td><b>${esc(g.name)}</b></td><td class="mono">${esc(g.code)}</td><td>${g.pages.length}${g.row ? ' <span class="aitag">CSV</span>' : ''}</td>
-      <td>${g.keyed ? '<span class="aitag" style="background:#e3f4e8;color:#1e7a3c">keyed in ✓</span>' : `<button type="button" class="btn primary small" data-bopen="${esc(g.code)}">Key in</button>`}</td></tr>`).join('');
+      <td>${g.keyed ? `<span class="aitag" style="background:#e3f4e8;color:#1e7a3c">keyed in ✓</span> <button type="button" class="btn small" data-bagain="${esc(g.code)}" title="Replace the keyed-in answers (the score is recalculated)">Key in again</button>` : `<button type="button" class="btn primary small" data-bopen="${esc(g.code)}">Key in</button>`}</td></tr>`).join('');
     const unk = batch.unknown.map((u, i) => `<div class="thumb wide"><img src="${u.url}" alt="Page without a readable code"><div class="small">${esc(u.label)}${u.seen ? '<br>Code read: ' + esc(u.seen) : ''}${u.notRead ? '<br><i>not read yet</i>' : ''}</div>
       <input type="text" data-ucode="${i}" placeholder="Code" maxlength="12" style="width:110px"> <button type="button" class="btn small" data-uadd="${i}">Add to this paper</button></div>`).join('');
     return up + `<table class="review" style="width:100%;border-collapse:collapse;margin-top:12px"><thead><tr><th style="text-align:left">Student</th><th style="text-align:left">Code</th><th style="text-align:left">Pages</th><th></th></tr></thead><tbody>${rows}</tbody></table>
@@ -456,6 +461,12 @@
     document.querySelectorAll('[data-bopen]').forEach((b) => { b.onclick = async () => {
       b.disabled = true;
       try { const r = await api({ action: 'lookup', code: b.dataset.bopen }); if (r.done) { batch.groups.get(b.dataset.bopen).keyed = true; codeScreen(); return; } await confirmScreen(r); }
+      catch (x) { b.disabled = false; alert(x.message); }
+    }; });
+    document.querySelectorAll('[data-bagain]').forEach((b) => { b.onclick = async () => {
+      if (!confirm('Key in this paper again? The new answers replace the ones saved before, and the score is recalculated. Essays you already graded keep their points.')) return;
+      b.disabled = true;
+      try { const r = await api({ action: 'lookup', code: b.dataset.bagain }); await confirmScreen(Object.assign(r, { again: true })); }
       catch (x) { b.disabled = false; alert(x.message); }
     }; });
     document.querySelectorAll('[data-uadd]').forEach((b) => { b.onclick = async () => {

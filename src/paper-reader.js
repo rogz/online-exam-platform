@@ -169,8 +169,13 @@ function toAnswers(items, valueAt, { essays } = {}) {
       const t = txt(v).toUpperCase();
       if (/^(T|TRUE|TAMA)\.?$/.test(t)) { answers[q.id] = 'TRUE'; read++; } else if (/^(F|FALSE|MALI)\.?$/.test(t)) { answers[q.id] = 'FALSE'; read++; }
     } else if (nb > 1) {
-      const list = Array.isArray(v) ? v : typeof v === 'string' && v.includes(';') ? v.split(';') : [v];
-      const arr = Array.from({ length: nb }, (_, k) => txt(list[k]));
+      const list = (Array.isArray(v) ? v : typeof v === 'string' && v.includes(';') ? v.split(';') : [v]).map(txt);
+      // "a) 202; b) 0.17; d) 5": take the labels off and put each answer under its own letter (a missing one stays empty)
+      const LBL = /^\(?([a-z])\s*[).:]\s*/i;
+      const labelled = list.filter(Boolean).length > 0 && list.filter(Boolean).every((x) => LBL.test(x));
+      const arr = Array(nb).fill('');
+      if (labelled) list.filter(Boolean).forEach((x) => { const k = LBL.exec(x)[1].toLowerCase().charCodeAt(0) - 97; if (k >= 0 && k < nb && !arr[k]) arr[k] = x.replace(LBL, '').trim(); });
+      else list.slice(0, nb).forEach((x, k) => { arr[k] = x.replace(LBL, '').trim(); });
       if (arr.some(Boolean)) { answers[q.id] = JSON.stringify(arr); read++; }
     } else {
       const t = txt(v);

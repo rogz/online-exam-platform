@@ -2421,6 +2421,21 @@ fs.mkdirSync(SHOTS, { recursive: true });
     await ana.setInputFiles('#csvFile', [{ name: 'answers.csv', mimeType: 'text/csv', buffer: Buffer.from(tpl) }]);
     await ana.waitForFunction(() => /loaded from the CSV/.test(document.querySelector('#batchMsg').textContent));
     ok((await ana.textContent('table.review')).includes('CSV') && (await ana.textContent('#batchMsg')).includes('1 paper loaded from the CSV'), 'the filled-in CSV is uploaded on the key-in page; each paper is listed to check and save');
+    // a mistake in the keyed-in answers: correct the CSV (answers written "a) …; b) …; c) …") and key the paper in again
+    const order = await db.many(`SELECT r.question_id, q.type, q.answer FROM responses r JOIN questions q ON q.id = r.question_id WHERE r.attempt_id = $1 ORDER BY r.position`, [att.id]);
+    const fixed = order.filter((o) => o.type === 'TF').map((o) => (o.answer === 'TRUE' ? 'T' : 'F'));
+    const prob = order.find((o) => o.type === 'FIB').answer.split(';').map((x) => x.trim().split('±')[0].trim());
+    const csv2 = 'Paper code,Name,Part I No. 1,Part I No. 2,Part I No. 3,Part II No. 1\n' + rosaPaper.code + ',Rosa Lim,' + fixed.join(',') + ',"a) ' + prob[0] + '; b) ' + prob[1] + '; c) ' + prob[2] + '"\n';
+    await ana.setInputFiles('#csvFile', [{ name: 'answers-fixed.csv', mimeType: 'text/csv', buffer: Buffer.from(csv2) }]);
+    await ana.waitForSelector('[data-bagain]'); await ana.click('[data-bagain]'); await ana.waitForSelector('.kq');
+    ok((await ana.textContent('#screen')).includes('Keying in again') && (await ana.$$('.kq.ai')).length === 4, 'Key in again: the corrected CSV fills all 4 answers, with a note that they replace the old ones');
+    ok(await ana.$$eval('.kq input.blank', (ins) => ins.map((i) => i.value)).then((v) => v.join('|') === prob.join('|')), 'the labels "a)", "b)", "c)" are taken off the answers');
+    await ana.click('#review'); await ana.waitForSelector('.review'); await ana.click('#send'); await ana.waitForSelector('#next');
+    const att2 = await dbOne(`SELECT * FROM attempts WHERE id = $1`, [att.id]);
+    ok(att2.status === 'SUBMITTED' && att2.score === 13 && att2.max_score === 13 && (await dbOne(`SELECT count(*)::int AS n FROM attempts WHERE paper_id = $1`, [rosaPaper.id])).n === 1
+      && (await dbOne(`SELECT detail FROM violations WHERE attempt_id = $1 AND detail LIKE 'Answers keyed in again%'`, [att.id])).detail.includes('score was 11 / 13, now 13 / 13'),
+      'keyed in again: the same result is regraded (11/13 → 13/13), noted in the events');
+    ok((await post(kiosk, '/api/keyin', { action: 'open', t: link.split('t=')[1], code: rosaPaper.code, again: true, env: {} })).code === 'DONE', 'a key-in station cannot key a paper in again (teacher only)');
     const res = await get(ana, '/api/teacher/exams/' + anaX + '/results');
     ok(res.attempts.length === 1 && res.attempts[0].paper_code === rosaPaper.code, 'Ana\'s Results show the keyed-in paper; Maria\'s results are separate');
     ok(!(await get(teacher, '/api/teacher/exams/' + px.id + '/results')).attempts.some((a) => a.paper_id === rosaPaper.id), 'Maria does not see Ana\'s students');

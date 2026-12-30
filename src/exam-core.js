@@ -47,6 +47,7 @@ const DEFAULT_OPTIONS = {
   timeWarnings: [5, 1],
   reconnectSeconds: 60,
   maxReconnects: 3,
+  showBreakdown: true,     // with "show score": also show the points of each question (no answers or correct answers)
   showRank: true,          // with "show score": also show the student's rank (e.g. 3rd of 25)
   offlineMode: false,      // students may download the exam before and take it without internet (needs a strong password)
   keepGoingOffline: true,  // internet drops while the exam page stays open: keep going, send the answers when it's back
@@ -153,6 +154,7 @@ function examOptions(raw) {
     reconnectSeconds: Math.round(num(o.reconnectSeconds, 60, 0)),
     maxReconnects: Math.round(num(o.maxReconnects, 3, 0)),
     showRank: o.showRank !== false,
+    showBreakdown: o.showBreakdown !== false,
     offlineMode: o.offlineMode === true,
     keepGoingOffline: o.keepGoingOffline !== false,
     offlineSubmitMinutes: Math.min(24 * 60, Math.round(num(o.offlineSubmitMinutes, 60, 0))),

@@ -75,6 +75,22 @@ router.get('/dashboard', async (req, res) => {
   res.json({ ok: true, classes, exams: out, serverNow: now.getTime() });
 });
 
+/** The points of each question of the student's result (when the teacher shows scores and the points per question). */
+router.get('/exams/:id/breakdown', async (req, res) => {
+  if (!isUuid(req.params.id)) throw fail(404, 'NOT_FOUND', 'Exam not found.');
+  const x = await db.one(`SELECT x.* FROM exams x JOIN enrollments e ON e.class_id = x.class_id AND e.student_id = $2 WHERE x.id = $1 AND x.published`, [req.params.id, req.user.id]);
+  if (!x) throw fail(404, 'NOT_FOUND', 'Exam not found.');
+  const exam = core.examConfig(x);
+  if (!x.show_score || !exam.options.showBreakdown) return res.json({ ok: true, items: null });
+  const a = await db.one(`SELECT id FROM attempts WHERE exam_id = $1 AND student_id = $2 AND status = 'SUBMITTED' ORDER BY submitted_at DESC LIMIT 1`, [x.id, req.user.id]);
+  if (!a) return res.json({ ok: true, items: null });
+  const rows = await db.many('SELECT type, part, bonus, points_earned, max_points FROM responses WHERE attempt_id = $1 ORDER BY position', [a.id]);
+  const parts = exam.options.parts || [];
+  const labels = require('../paper-reader').labels(rows.map((r) => ({ part: r.part === null ? undefined : r.part })), parts);
+  const items = rows.map((r, i) => ({ label: labels[i], type: r.type, points: r.points_earned === null ? null : Number(r.points_earned), max: Number(r.max_points), bonus: !!r.bonus }));
+  res.json({ ok: true, items });
+});
+
 router.post('/join', async (req, res) => {
   const typed = cleanCode(req.body && req.body.code, 40);
   const code = typed.replace(/[^A-Z0-9]/g, '');

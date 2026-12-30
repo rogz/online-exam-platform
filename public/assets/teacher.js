@@ -727,7 +727,8 @@
           <label class="check"><input type="checkbox" id="eShufQ"${v('shuffle_q', true) ? ' checked' : ''}> Shuffle question order</label>
           <label class="check"><input type="checkbox" id="eShufC"${v('shuffle_c', true) ? ' checked' : ''}> Shuffle multiple-choice options</label>
           <label class="check"><input type="checkbox" id="eScore"${v('show_score', true) ? ' checked' : ''}> Show score to students after submitting</label>
-          <label class="check" style="margin-left:24px"><input type="checkbox" id="oRank"${o.showRank !== false ? ' checked' : ''}> Also show their rank and the class statistics (e.g. Rank 3/35, mean, median)</label></fieldset>
+          <label class="check" style="margin-left:24px"><input type="checkbox" id="oRank"${o.showRank !== false ? ' checked' : ''}> Also show their rank and the class statistics (e.g. Rank 3/35, mean, median)</label>
+          <label class="check" style="margin-left:24px"><input type="checkbox" id="oBreakdown"${o.showBreakdown !== false ? ' checked' : ''}> Also show the points they got on each question <span class="muted">(e.g. Part II No. 1: 6 / 10; the questions and the correct answers are not shown)</span></label></fieldset>
         <fieldset data-online><legend>How questions are shown</legend>
           <select id="eMode">${opt('ALL', v('display_mode', 'ALL'), 'All on one page (scroll)')}${opt('ONE', v('display_mode', 'ALL'), 'One question at a time')}</select>
           <label class="check"><input type="checkbox" id="eBack"${v('allow_back', true) ? ' checked' : ''}> Allow going back to previous questions</label>
@@ -1111,7 +1112,7 @@
         faceGraceSeconds: $('#oFace').value, cameraWarnings: $('#oCamWarn').value, submitGraceSeconds: $('#oSubmit').value, requireMonitorCheck: $('#oMon').checked, blockCopyPaste: $('#oCopy').checked,
         typePicks: activeTypes(), phoneDetection: $('#oPhone').checked, headDetection: $('#oHead').checked, cameraSnapshots: $('#oSnap').checked, openCountdown: $('#oCount').checked,
         randomSnapshots: $('#oRandSnap').checked && $('#eFace').value === 'ALWAYS', snapshotsPerHour: $('#oSnapHour').value,
-        keepGoingOffline: ($('input[name=eNet]:checked') || {}).value !== 'STRICT', offlineSubmitMinutes: $('#oOfflineMin').value, showRank: $('#oRank').checked,
+        keepGoingOffline: ($('input[name=eNet]:checked') || {}).value !== 'STRICT', offlineSubmitMinutes: $('#oOfflineMin').value, showRank: $('#oRank').checked, showBreakdown: $('#oBreakdown').checked,
         offlineMode: ($('input[name=eNet]:checked') || {}).value === 'OFFLINE',
         paperMode: ($('input[name=eNet]:checked') || {}).value === 'PAPER', paperWorkSpace: $('#oWork').value, paperEssaySpace: $('#oEssay').value, paperPhoto: $('#oPhoto').checked, paperScan: $('#oScan').checked, paperTwoSided: $('#oTwoSided').checked, paperFormat: $('#oFormat').value, paperSets: Number($('#oSets').value) || 0, paperHideSet: $('#oHideSet').checked,
         paperFlagLeave: $('#oKeyLeave').checked, paperStationOnly: $('#oKeyStation').checked, paperKeyinMinutes: Number($('#oKeyMin').value) || 0, paperTypeEssays: $('#oKeyEssay').checked,

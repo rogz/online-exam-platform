@@ -58,7 +58,9 @@ students. Time zone Asia/Manila. Students often use phones for everything except
   and be a **bonus** part (`bonus`: points added to the score, not to `max_score`, so a percent can pass 100; owner's
   choice); `responses.part` and `responses.bonus` are saved at grading (scores per part, regrading keeps the bonus out of
   the total); a separate timer per part is not built (maybe later);
-  show score; all on one page or **one at a time** (optional no going back, time per question); allowed devices
+  show score (with it: rank/statistics `showRank`, and **points per question** `showBreakdown`, on by default — My Exams and
+  the printed result show "Part II No. 1: 6 / 10" per question with a subtotal per part, from `GET /student/exams/:id/breakdown`
+  (loaded only when the student opens that result); never the question text or the correct answers; owner's request); all on one page or **one at a time** (optional no going back, time per question); allowed devices
   (computer / computer or tablet / any); camera (off / at start / throughout) with preview; advanced settings
   (below). **Preview** (try it as a student, check answers against the key, problems flagged, Edit links),
   **Copy link**, Duplicate, Delete.

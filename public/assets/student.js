@@ -139,6 +139,34 @@
     renderStartbox(x);
     renderOffbox(x);
     const pb = $('#printResult'); if (pb) pb.onclick = () => printResult(x);
+    loadBreakdown(x);
+  }
+
+  /** The points of each question, below the score (when the teacher shows them). */
+  async function loadBreakdown(x) {
+    const box = $('#breakdown');
+    if (!box) return;
+    try {
+      const r = await api('/student/exams/' + x.id + '/breakdown');
+      if (selected !== x.id || !r.items || !r.items.length) return;
+      x.breakdown = r.items;
+      box.innerHTML = breakdownHtml(r.items);
+    } catch (e) { /* the score is still shown */ }
+  }
+  const pts = (n) => Math.round(n * 100) / 100;
+  /** Grouped by part (a subtotal each), "No. n" as on the exam: points / max, or "to be graded". */
+  function breakdownHtml(items) {
+    const groups = [];
+    items.forEach((it) => {
+      const m = /^(.*) No\. (\d+)$/.exec(it.label), part = m ? m[1] : '', n = m ? m[2] : it.label.replace(/^No\. /, '');
+      let g = groups[groups.length - 1];
+      if (!g || g.part !== part) { g = { part, rows: [], got: 0, max: 0, pending: 0 }; groups.push(g); }
+      g.rows.push(Object.assign({ n }, it));
+      if (it.points === null) g.pending++; else g.got += it.points;
+      if (!it.bonus) g.max += it.max;
+    });
+    return '<h3 class="bd-h">Points per question</h3>' + groups.map((g) => `<div class="bd-part">${g.part ? `<div class="bd-ph"><b>${esc(g.part)}</b> <span class="muted">${pts(g.got)} / ${pts(g.max)}${g.pending ? ' + ' + g.pending + ' to be graded' : ''}</span></div>` : ''}
+      <div class="bd-grid">${g.rows.map((it) => `<div class="bd-q${it.points === null ? ' wait' : it.points >= it.max ? ' full' : it.points > 0 ? ' some' : ' none'}"><span>No. ${esc(it.n)}</span><b>${it.points === null ? 'to grade' : pts(it.points) + ' / ' + pts(it.max)}</b>${it.bonus ? '<i>bonus</i>' : ''}</div>`).join('')}</div></div>`).join('');
   }
 
   /** Offline exam: tell the student before they start, and let them download it on this device. */
@@ -200,6 +228,8 @@
       .brand { font-weight: 700; font-size: 20px; color: #23558c; } .who { text-align: right; }
       h1 { text-align: center; font-size: 26px; margin: 18px 0 2px; } .sub, .stats { text-align: center; font-style: italic; }
       .box { margin: 18px auto; width: 300px; background: #eee; text-align: center; padding: 10px; } .box b { display: block; font-size: 48px; font-weight: 400; }
+      .bdp { max-width: 640px; margin: 0 auto; } .bd-h { font-size: 16px; margin: 10px 0 6px; } .bd-ph { margin: 10px 0 4px; } .muted { color: #555; }
+      .bd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 4px; } .bd-q { border: 1px solid #bbb; padding: 3px 8px; display: flex; justify-content: space-between; gap: 6px; font-size: 13px; } .bd-q i { display: none; }
       @media print { .noprint { display: none; } }</style></head><body>
       <p class="noprint"><button onclick="print()">🖨 Print</button></p>
       <div class="top"><div class="brand">${esc(document.title.split('—').pop().trim() || 'Exam Wizard')}</div><div class="who">${esc(me.user.name)}${me.user.student_no ? '; Student ID: ' + esc(me.user.student_no) : ''}</div></div>
@@ -207,6 +237,7 @@
       <div class="sub">Class: ${esc(x.className)} • Teacher: ${esc(x.teacherName)} • ${esc(App.fmtDate(a.submittedAt))} • Questions: ${x.questionTotal || x.questionCount}</div>
       ${k ? `<div class="stats">StdDev = ${k.sd} • Mean = ${k.mean} • Median = ${k.median} • Rank = ${k.rank}/${k.total} • Percentile Rank = ${k.percentile}${k.current ? ' (current)' : ''}</div>` : ''}
       <div class="box"><b>${Number(a.percent).toFixed(2)}%</b>My Score (${a.score} / ${a.maxScore})</div>
+      ${x.breakdown ? '<div class="bdp">' + breakdownHtml(x.breakdown) + '</div>' : ''}
       </body></html>`);
     w.document.close();
   }
@@ -242,6 +273,7 @@
       if (a.status === 'SUBMITTED') {
         box.innerHTML = `<div class="row" style="justify-content:space-between"><div><span class="tag ok">Submitted</span> <span class="muted small">${esc(App.fmtDate(a.submittedAt))}${a.late ? ' — late' : ''}</span></div></div>
           ${a.score !== null && a.score !== undefined ? `${reportHtml(x, a)}
+            <div id="breakdown"></div>
             <button type="button" class="btn small" id="printResult" style="margin-top:10px">🖨 Print my result</button>
             ${a.pendingEssays ? '<p class="small muted" style="margin:0">' + a.pendingEssays + ' essay question(s) still to be graded by your teacher.</p>' : ''}`
           : '<p class="muted" style="margin:6px 0 0">Your teacher will release the results.</p>'}`;

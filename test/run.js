@@ -1845,8 +1845,12 @@ fs.mkdirSync(SHOTS, { recursive: true });
   await student.click(`.item[data-id="${rankExam}"]`); await student.waitForSelector('#startbox .scorebox');
   const rep = await student.textContent('#startbox');
   ok(rep.includes('0.00%') && rep.includes('Rank = 2/2') && rep.includes('Median = 50'), 'My Exams shows the results report: score, rank 2/2, mean, median, percentile');
+  await student.waitForSelector('#breakdown .bd-q');
+  ok((await student.textContent('#breakdown')).includes('Points per question') && (await student.$eval('#breakdown .bd-q', (e) => e.children[0].textContent + '|' + e.children[1].textContent)) === 'No. 1|0 / 1' && await student.isVisible('#breakdown .bd-q.none'),
+    'below the score: the points of each question (No. 1: 0 / 1), without the question or the answer: ' + (await student.textContent('#breakdown')).replace(/\s+/g, ' ').slice(0, 120));
   const [rpop] = await Promise.all([student.waitForEvent('popup'), student.click('#printResult')]);
   await rpop.waitForSelector('.box');
+  ok((await rpop.textContent('body')).includes('Points per question'), 'the printed result has the points per question too');
   ok((await rpop.textContent('body')).includes('Rank = 2/2') && (await rpop.textContent('.box')).includes('0.00%'), 'a printable result report opens');
   await rpop.close();
   await teacher.evaluate(async (id) => {
@@ -1857,6 +1861,12 @@ fs.mkdirSync(SHOTS, { recursive: true });
   await student.goto(BASE + '/student'); await student.waitForSelector('.item');
   await student.click(`.item[data-id="${rankExam}"]`); await student.waitForSelector('#startbox .scorebox');
   ok(!(await student.textContent('#startbox')).includes('Rank'), 'with "show rank" turned off, no rank or statistics are shown');
+  await teacher.evaluate(async (id) => {
+    const x = (await (await fetch('/api/teacher/exams/' + id)).json()).exam;
+    await fetch('/api/teacher/exams/' + id, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify({ classId: x.class_id, title: x.title, questionIds: x.question_ids, startAt: x.start_at, endAt: x.end_at, timeLimitMinutes: x.time_limit_min, showScore: true, options: Object.assign({}, x.options, { showBreakdown: false }) }) });
+  }, rankExam);
+  ok((await student.evaluate(async (id) => (await (await fetch('/api/student/exams/' + id + '/breakdown')).json()).items, rankExam)) === null, 'with "points per question" turned off, they are not sent to the student');
   await db.query('DELETE FROM attempts WHERE exam_id = $1 AND student_id = $2', [rankExam, teacherId]);
 
   // ── New teacher accounts: need an access code or the admin's approval ──

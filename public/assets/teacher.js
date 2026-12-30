@@ -1170,6 +1170,7 @@
     const avg = sub.length ? Math.round(sub.reduce((s, a) => s + (a.percent || 0), 0) / sub.length * 10) / 10 : null;
     view.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:12px"><h1 style="margin:0">${esc(r.exam.title)} — results</h1>
       <div class="row"><a class="btn" href="#exam/${id}">Edit exam</a><a class="btn" href="/api/teacher/exams/${id}/export.csv">Download results (CSV)</a>
+      <a class="btn" href="/api/teacher/exams/${id}/export.csv?perq=1" title="One row per student: the points of each question, the parts and the total">Download scores per question (CSV)</a>
       <a class="btn" href="/api/teacher/exams/${id}/export.csv?detail=1">Download all answers (CSV)</a>${r.attempts.some((a) => a.pictures || a.clips)
         ? `<a class="btn" id="evidenceAll" href="/api/teacher/exams/${id}/evidence.zip" title="Camera pictures and sound clips, one folder per student (a .zip file)">⬇ Pictures &amp; sound (.zip)</a>` : ''}</div></div>
       <div class="note ${r.exam.showScore ? 'ok' : 'warn'} row" id="scoreRelease" style="justify-content:space-between;align-items:center;margin-bottom:12px">

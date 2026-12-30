@@ -1150,7 +1150,31 @@ router.get('/exams/:id/export.csv', async (req, res) => {
   const x = await mine('exams', req.params.id, req.user.id, 'Exam');
   const xo = core.examOptions(x.options);
   let out;
-  if (req.query.detail) {
+  if (req.query.perq) {
+    // one row per student, one column per question (its points), then the parts and the total; a "Max points" row first
+    const rows = await db.many(`SELECT u.name, u.student_no, u.email, a.id, a.status, a.score, a.max_score, a.percent, a.pending_essays
+        FROM attempts a JOIN users u ON u.id = a.student_id WHERE a.exam_id = $1 ORDER BY lower(u.name), a.started_at`, [x.id]);
+    const resp = await db.many(`SELECT r.attempt_id, r.question_id, r.type, r.part, r.points_earned, r.max_points FROM responses r JOIN attempts a ON a.id = r.attempt_id WHERE a.exam_id = $1`, [x.id]);
+    const order = (Array.isArray(x.question_ids) ? x.question_ids : []);
+    const qmap = new Map();
+    resp.forEach((r) => { if (!qmap.has(r.question_id)) qmap.set(r.question_id, { id: r.question_id, type: r.type, part: r.part, max: Number(r.max_points) }); });
+    const ex = { options: xo };
+    const cols = [...qmap.values()].map((q) => Object.assign(q, { part: q.part !== null && q.part !== undefined && q.part < xo.parts.length ? q.part : xo.parts.length ? core.partIndex(ex, q.type) : undefined,
+      at: order.indexOf(q.id) === -1 ? 1e9 : order.indexOf(q.id) }));
+    cols.sort((a, b) => ((a.part || 0) - (b.part || 0)) || (a.at - b.at));
+    const codes = new Map((await db.many('SELECT id, code FROM questions WHERE id = ANY($1::uuid[])', [cols.map((c) => c.id)])).map((q) => [q.id, q.code]));
+    const labels = require('../paper-reader').labels(cols, xo.parts);
+    const ps = xo.parts.length ? await partScores(x, xo) : new Map();
+    const pts = new Map(resp.map((r) => [r.attempt_id + ':' + r.question_id, r.points_earned]));
+    const head = ['Student', 'Student No.', 'Email', 'Status'].concat(cols.map((c, i) => labels[i] + (codes.get(c.id) ? ' (' + codes.get(c.id) + ')' : '')),
+      xo.parts.map((p) => p.title), ['Total score', 'Max', 'Percent', 'Essays to grade']);
+    const maxRow = ['Max points', '', '', ''].concat(cols.map((c) => c.max), xo.parts.map(() => ''), ['', '', '', '']);
+    out = [head, maxRow].concat(rows.map((r) => {
+      const s = ps.get(r.id);
+      return [r.name, r.student_no, r.email, r.status].concat(cols.map((c) => { const k = r.id + ':' + c.id; return !pts.has(k) ? '' : pts.get(k) === null ? 'to grade' : Number(pts.get(k)); }),
+        xo.parts.map((p, i) => (s ? s[i].score : '')), [r.score, r.max_score, r.percent, r.pending_essays]);
+    }));
+  } else if (req.query.detail) {
     const rows = await db.many(`SELECT u.name, u.student_no, u.email, a.status, r.position, r.type, r.question_text, r.student_answer, r.correct_answer, r.is_correct, r.points_earned, r.max_points, r.note
         FROM responses r JOIN attempts a ON a.id = r.attempt_id JOIN users u ON u.id = a.student_id WHERE a.exam_id = $1 ORDER BY u.name, a.started_at, r.position`, [x.id]);
     out = [['Student', 'Student No.', 'Email', 'Status', 'No.', 'Type', 'Question', 'Answer', 'Correct answer', 'Correct?', 'Points', 'Max points', 'Note']]
@@ -1173,7 +1197,7 @@ router.get('/exams/:id/export.csv', async (req, res) => {
     }
   }
   const name = x.title.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'exam';
-  res.set('Content-Type', 'text/csv; charset=utf-8').set('Content-Disposition', `attachment; filename="${name}${req.query.detail ? '-answers' : '-results'}.csv"`).send(toCsv(out));
+  res.set('Content-Type', 'text/csv; charset=utf-8').set('Content-Disposition', `attachment; filename="${name}${req.query.perq ? '-scores-per-question' : req.query.detail ? '-answers' : '-results'}.csv"`).send(toCsv(out));
 });
 
 module.exports = router;

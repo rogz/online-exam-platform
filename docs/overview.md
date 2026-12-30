@@ -211,7 +211,9 @@ students. Time zone Asia/Manila. Students often use phones for everything except
   comment is kept in `responses.feedback`, teacher-only; scores recalculated by `recalcAttempt`; owner's choice: grading
   with any AI outside the site, no AI key on the server for now), **Release scores / Hide scores** on the Results
   page (`POST /exams/:id` with only `showScore`, same `show_score` as the editor tick box), events log, **camera
-  snapshots**, Allow retake, Not started list, CSV downloads (results and all answers).
+  snapshots**, Allow retake, Not started list, CSV downloads (results, **scores per question** — `export.csv?perq=1`: one row per attempt, one column
+  per question with its points (header "Part I No. 1 (QID)" in the exam's order, grouped by part; blank if that student didn't
+  get it, "to grade" for ungraded essays), a "Max points" row, part scores, total/max/percent — and all answers).
 
 - **Teacher's manual** at `/manual` (linked in the teacher menu): step-by-step guide with annotated screenshots
   (`public/manual/`; screenshots are generated from a demo site, so re-capture them when screens change). The same

@@ -1466,6 +1466,11 @@ fs.mkdirSync(SHOTS, { recursive: true });
   }, pxExam.id);
   ok(pxr.ps && pxr.ps.length === 3 && pxr.ps[0].max === nMcTf && pxr.ps[2].toGrade === 1, 'Results give a score per part (' + JSON.stringify(pxr.ps) + ')');
   ok(pxr.head.includes('Part I – Multiple choice and true/false') && pxr.head.includes('Part III – Essay (max)'), 'the results CSV has a column per part');
+  const pq = parseCsv((await teacher.evaluate(async (id) => (await fetch('/api/teacher/exams/' + id + '/export.csv?perq=1')).text(), pxExam.id)).replace(/^\uFEFF/, ''));
+  const nq = nMcTf + 2;
+  ok(pq[0][4].startsWith('Part I No. 1') && pq[0][4 + nMcTf].startsWith('Part II No. 1') && pq[0][4 + nq + 1].startsWith('Part II') && pq[0].slice(-4).join('|') === 'Total score|Max|Percent|Essays to grade'
+    && pq[1][0] === 'Max points' && pq.length === 3 && pq[2][4 + nq - 1] === 'to grade' && pq[2].slice(4, 4 + nMcTf).every((v) => v === '0'),
+    'scores per question CSV: a column per question numbered as in the exam (' + pq[0].slice(4, 7).join(', ') + ' …), a Max points row, the parts and the total');
   await teacher.goto(BASE + '/teacher#results/' + pxExam.id); await teacher.waitForSelector('.partscores');
   ok((await teacher.textContent('.partscores')).includes('Part I: 0/' + nMcTf), 'the Results list shows the part scores under the total');
   await teacher.click('[data-answers]'); await teacher.waitForSelector('.resp-part');

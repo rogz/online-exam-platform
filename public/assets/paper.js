@@ -100,6 +100,7 @@
 .ewp .pp-ans,.ewp .pp-box{display:flex;align-items:flex-end;justify-content:space-between;gap:4px}
 .ewp .pp-mk{font-size:19px;line-height:1;flex:none;padding-right:2px}
 .ewp .pp-sc{margin-left:6px;font-size:13.5px;white-space:nowrap;border:1.5px solid #d40000;border-radius:10px;padding:0 6px}
+.ewp .pp-red.pp-a{color:#111}
 .ewp .pp-etxt{white-space:pre-wrap;line-height:28px;padding:0 6px;font-size:14px}
 .ewp .pp-stamp{display:inline-block;border:2.5px solid #d40000;color:#d40000;border-radius:6px;padding:2px 10px;font:700 15px Arial,Helvetica,sans-serif;letter-spacing:1px;transform:rotate(-4deg);margin-top:6px}
 .ewp.pp-cover td.pp-red,.ewp.pp-cover th.pp-red{font-size:15px}
@@ -210,12 +211,12 @@
     const k = kind(q);
     if (k === 'obj') {
       const a = b.querySelector('.pp-ans');
-      a.append(red(m.ans || '—'), red(MK(m.ok), 'pp-mk'));
+      a.append(red(m.ans || '—', 'pp-a'), red(MK(m.ok), 'pp-mk'));
       a.title = m.ans || '';
     } else if (k === 'prob') {
-      b.querySelectorAll('.pp-box').forEach((bx, i) => { const v = (m.blanks || [])[i] || { v: '', ok: false }; bx.append(red(v.v || '—'), red(MK(m.ok === null ? null : v.ok), 'pp-mk')); });
+      b.querySelectorAll('.pp-box').forEach((bx, i) => { const v = (m.blanks || [])[i] || { v: '', ok: false }; bx.append(red(v.v || '—', 'pp-a'), red(MK(m.ok === null ? null : v.ok), 'pp-mk')); });
     } else if (m.ans) {
-      const w = b.querySelector('.pp-lines'); if (w) w.appendChild(red(m.ans, 'pp-etxt'));
+      const w = b.querySelector('.pp-lines'); if (w) w.appendChild(red(m.ans, 'pp-etxt pp-a'));
     }
   }
 
@@ -239,9 +240,9 @@
       const m = marks[q.id] || { pts: 0, max: q.points, ok: false, ans: '' };
       const r = el('div', 'pp-sum pp-sr');
       const ans = el('span');
-      if (m.blanks) m.blanks.forEach((v, j) => { const d = el('div'); d.append(String.fromCharCode(97 + j) + ') ', red(v.v || '—'), ' ', red(MK(m.ok === null ? null : v.ok))); ans.appendChild(d); });
-      else if (q.type === 'ESSAY') ans.appendChild(m.ans ? red(m.ans.length > 300 ? m.ans.slice(0, 300) + '…' : m.ans) : el('i', '', 'written on the paper'));
-      else ans.appendChild(red(m.ans || '— (no answer)'));
+      if (m.blanks) m.blanks.forEach((v, j) => { const d = el('div'); d.append(String.fromCharCode(97 + j) + ') ', red(v.v || '—', 'pp-a'), ' ', red(MK(m.ok === null ? null : v.ok))); ans.appendChild(d); });
+      else if (q.type === 'ESSAY') ans.appendChild(m.ans ? red(m.ans.length > 300 ? m.ans.slice(0, 300) + '…' : m.ans, 'pp-a') : el('i', '', 'written on the paper'));
+      else ans.appendChild(red(m.ans || '— (no answer)', 'pp-a'));
       r.append(el('span', '', esc(P ? P.list[P.at[i].group].short + ' No. ' + P.at[i].n : 'No. ' + (i + 1))), ans, red(m.blanks ? '' : MK(m.ok), 'pp-mk'), red(scoreOf(m) + (q.bonus ? ' bonus' : '')));
       rows.push(r);
     });

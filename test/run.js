@@ -2478,13 +2478,13 @@ fs.mkdirSync(SHOTS, { recursive: true });
       const host = document.createElement('div'); host.style.cssText = 'position:fixed;left:-20000px;top:0;width:816px'; document.body.appendChild(host);
       const pages = EWPaper.layout(c, c.papers[0], host); pages.forEach((p) => host.appendChild(p));
       const out = { pages: pages.length, ticks: [...host.querySelectorAll('.pp-mk')].filter((e) => e.textContent === '✓').length, scores: [...host.querySelectorAll('.pp-sc')].map((e) => e.textContent), stamp: !!host.querySelector('.pp-stamp'),
-        red: getComputedStyle(host.querySelector('.pp-ans .pp-red') || host.querySelector('.pp-red')).color };
+        red: getComputedStyle(host.querySelector('.pp-ans .pp-mk')).color, black: getComputedStyle(host.querySelector('.pp-ans .pp-a')).color };
       host.innerHTML = '';
       const sp = EWPaper.summaryPages(Object.assign({}, c, { scored: 'summary' }), c.papers[0], host); sp.forEach((p) => host.appendChild(p));
       out.sum = host.textContent.replace(/\s+/g, ' '); host.remove(); return out;
     }, anaX);
-    ok(drawn.ticks >= 5 && drawn.scores.length === 4 && drawn.scores.every((t) => / \/ /.test(t)) && drawn.stamp && drawn.red === 'rgb(212, 0, 0)',
-      'the scored paper: the answers in red with ✓ (' + drawn.ticks + '), each question\'s points (' + drawn.scores.join(', ') + '), "SCORED" on the first page');
+    ok(drawn.ticks >= 5 && drawn.scores.length === 4 && drawn.scores.every((t) => / \/ /.test(t)) && drawn.stamp && drawn.red === 'rgb(212, 0, 0)' && drawn.black === 'rgb(17, 17, 17)',
+      'the scored paper: the answers in black, ✓ and points in red (' + drawn.ticks + '), each question\'s points (' + drawn.scores.join(', ') + '), "SCORED" on the first page');
     ok(drawn.sum.includes('Score: 13 / 13') && drawn.sum.includes('Part I No. 1') && drawn.sum.includes('✓'), 'the summary page: numbers as on the paper, the answers with ✓, the points and the score');
     for (const mode of ['paper', 'summary']) {
       await rosa.evaluate(async ([id, mode]) => {

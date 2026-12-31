@@ -343,7 +343,7 @@ For departmental exams (several sections of one course, 200+ students): one teac
     per student. `GET papers/content?scored=paper|summary` (`scoredContent`: last SUBMITTED attempt of each student, its
     `paper_id` paper; `marksOf` turns the responses into the answer as written on that paper — MC letter in the paper's own
     choice order, blanks with their own ✓/✗ parsed from "(1) v ✓   (2) v ✗" — plus points). Drawn by `paper.js`: the same
-    paper with the answers in red on the answer lines, ✓/✗, the points circled in red next to each question's points, the
+    paper with the answers in black on the answer lines (owner's choice), ✓/✗ in red, the points circled in red next to each question's points, the
     cover's Score column and a red SCORED stamp; or `summaryPages` (no question text, choices or pictures: number as on
     the paper, answer, ✓/✗, points, part subtotals, score — like the key-in check page). Partial points: no mark, only the
     points; ungraded essays "to be graded". **Release** to students: `exams.scored_release` '' / 'summary' / 'paper'

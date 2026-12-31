@@ -95,6 +95,24 @@
 .ewl .pp-keyset{break-after:page;page-break-after:always}
 .ewp.pp-cover .pp-setbig{display:inline-block;border:2px solid #111;border-radius:6px;padding:2px 12px;margin-top:6px;font:700 22px/1.2 Arial,Helvetica,sans-serif}
 .ewl .pp-c{font:700 14px "Courier New",Courier,monospace;letter-spacing:1px;white-space:nowrap}
+.ewp .pp-red{color:#d40000;font-family:"Segoe Print","Comic Sans MS",Arial,sans-serif;font-weight:700}
+.ewp .pp-ans .pp-red,.ewp .pp-box .pp-red{display:inline-block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom;font-size:14px;padding-left:4px}
+.ewp .pp-ans,.ewp .pp-box{display:flex;align-items:flex-end;justify-content:space-between;gap:4px}
+.ewp .pp-mk{font-size:19px;line-height:1;flex:none;padding-right:2px}
+.ewp .pp-sc{margin-left:6px;font-size:13.5px;white-space:nowrap;border:1.5px solid #d40000;border-radius:10px;padding:0 6px}
+.ewp .pp-etxt{white-space:pre-wrap;line-height:28px;padding:0 6px;font-size:14px}
+.ewp .pp-stamp{display:inline-block;border:2.5px solid #d40000;color:#d40000;border-radius:6px;padding:2px 10px;font:700 15px Arial,Helvetica,sans-serif;letter-spacing:1px;transform:rotate(-4deg);margin-top:6px}
+.ewp.pp-cover td.pp-red,.ewp.pp-cover th.pp-red{font-size:15px}
+.ewp .pp-sum{font:13.5px/1.35 Arial,Helvetica,sans-serif}
+.ewp .pp-sum h1{font-size:19px;margin:0 0 2px;font-family:"Times New Roman",Times,serif}
+.ewp .pp-sbig{display:flex;justify-content:space-between;align-items:center;border:2px solid #d40000;border-radius:6px;padding:8px 14px;margin:8px 0 10px}
+.ewp .pp-sbig b{font-size:26px}
+.ewp .pp-sr{display:grid;grid-template-columns:150px minmax(0,1fr) 34px 110px;gap:0 10px;border-bottom:1px solid #ccc;padding:4px 6px;align-items:start}
+.ewp .pp-sr.pp-sh{background:#eee;font-weight:700;border-bottom:1.5px solid #111}
+.ewp .pp-sr.pp-sp{background:#f6f6f6;font-weight:700;border-top:1.5px solid #111;margin-top:6px}
+.ewp .pp-sr .pp-mk{font-size:17px;text-align:center}
+.ewp .pp-sr .pp-red{font-weight:700;word-break:break-word}
+.ewp .pp-sr > :last-child{text-align:right}
 `;
   function ensureStyle(doc) {
     if (doc.getElementById('ewpStyle')) return;
@@ -169,6 +187,76 @@
     return b;
   }
 
+  // ── scored papers: the student's answers in red, ✓ or ✗, and the points ──
+  const pn = (n) => Math.round(Number(n) * 100) / 100;
+  const MK = (ok) => (ok === true ? '✓' : ok === false ? '✗' : '');
+  const red = (text, cls) => { const s = el('span', 'pp-red' + (cls ? ' ' + cls : '')); s.textContent = text; return s; };
+  const scoreOf = (m) => (!m ? '0 / ?' : m.pts === null ? 'to be graded / ' + pn(m.max) : pn(m.pts) + ' / ' + pn(m.max));
+  /** Sums of the points of each part (and all), from the marks. */
+  function sums(items, P, marks) {
+    const g = P ? P.list.map(() => ({ pts: 0, pending: 0 })) : [];
+    let pts = 0, pending = 0;
+    items.forEach((q, i) => {
+      const m = marks[q.id]; if (!m) return;
+      const s = P ? g[P.at[i].group] : null;
+      if (m.pts === null) { pending++; if (s) s.pending++; } else { pts += m.pts; if (s) s.pts += m.pts; }
+    });
+    return { parts: g, pts, pending };
+  }
+  function markBlock(b, q, m) {
+    m = m || { pts: 0, max: q.points, ok: false, ans: '' };
+    const pts = b.querySelector('.pp-pts');
+    if (pts) pts.after(red(scoreOf(m), 'pp-sc'));
+    const k = kind(q);
+    if (k === 'obj') {
+      const a = b.querySelector('.pp-ans');
+      a.append(red(m.ans || '—'), red(MK(m.ok), 'pp-mk'));
+      a.title = m.ans || '';
+    } else if (k === 'prob') {
+      b.querySelectorAll('.pp-box').forEach((bx, i) => { const v = (m.blanks || [])[i] || { v: '', ok: false }; bx.append(red(v.v || '—'), red(MK(m.ok === null ? null : v.ok), 'pp-mk')); });
+    } else if (m.ans) {
+      const w = b.querySelector('.pp-lines'); if (w) w.appendChild(red(m.ans, 'pp-etxt'));
+    }
+  }
+
+  /** The summary page(s): each question's number, the answer in red, ✓ or ✗ and the points (no questions). */
+  function summaryPages(content, paper, host) {
+    const ex = content.exam, items = itemsOf(content, paper), P = EWQ.partsOf(items, ex.parts), marks = paper.marks || {};
+    const S = sums(items, P, marks), sc = paper.score || {};
+    const head = el('div', 'pp-sum');
+    head.innerHTML = `<h1>${esc(ex.title)}</h1><div>${esc(ex.className)}${ex.section ? ' — ' + esc(ex.section) : ''} · ${esc(ex.teacher)}</div>
+      <div class="pp-sbig"><span>Scored answers of <b style="font-size:16px">${esc(String(paper.name || '').toUpperCase())}</b></span>
+        <span class="pp-red">Score: <b>${pn(sc.score)}</b> / ${pn(sc.max)}${sc.max ? ' (' + Number(sc.percent).toFixed(2) + '%)' : ''}${sc.pending ? ' + ' + sc.pending + ' to be graded' : ''}</span></div>`;
+    const rows = [head, Object.assign(el('div', 'pp-sum pp-sr pp-sh'), { innerHTML: '<span>No.</span><span>Answer</span><span></span><span>Points</span>' })];
+    items.forEach((q, i) => {
+      if (P && P.list[P.at[i].group].first === i) {
+        const g = P.list[P.at[i].group], s = S.parts[P.at[i].group];
+        const r = el('div', 'pp-sum pp-sr pp-sp'); r.append(txt('span', '', g.title), el('span'), el('span'), red(pn(s.pts) + ' / ' + pn(g.points) + (g.bonus ? ' bonus' : '') + (s.pending ? ' +' + s.pending : '')));
+        r.children[0].style.gridColumn = '1 / 3';
+        r.children[1].remove();
+        rows.push(r);
+      }
+      const m = marks[q.id] || { pts: 0, max: q.points, ok: false, ans: '' };
+      const r = el('div', 'pp-sum pp-sr');
+      const ans = el('span');
+      if (m.blanks) m.blanks.forEach((v, j) => { const d = el('div'); d.append(String.fromCharCode(97 + j) + ') ', red(v.v || '—'), ' ', red(MK(m.ok === null ? null : v.ok))); ans.appendChild(d); });
+      else if (q.type === 'ESSAY') ans.appendChild(m.ans ? red(m.ans.length > 300 ? m.ans.slice(0, 300) + '…' : m.ans) : el('i', '', 'written on the paper'));
+      else ans.appendChild(red(m.ans || '— (no answer)'));
+      r.append(el('span', '', esc(P ? P.list[P.at[i].group].short + ' No. ' + P.at[i].n : 'No. ' + (i + 1))), ans, red(m.blanks ? '' : MK(m.ok), 'pp-mk'), red(scoreOf(m) + (q.bonus ? ' bonus' : '')));
+      rows.push(r);
+    });
+    // pages: as many rows as fit
+    const probe = el('div', 'ewp'); probe.append(header(ex, paper, 1, 1), el('div', 'pp-bd'), footer(ex, paper, 1, 1));
+    host.appendChild(probe);
+    const room = probe.querySelector('.pp-bd').clientHeight, pages = [];
+    let page = null, used = 0;
+    const newPage = () => { page = el('div', 'pp-bd'); pages.push(page); used = 0; probe.replaceChild(page, probe.querySelector('.pp-bd')); };
+    newPage();
+    rows.forEach((r) => { page.appendChild(r); const h = r.offsetHeight; if (used + h > room && page.children.length > 1) { page.removeChild(r); newPage(); page.appendChild(r); } used += r.offsetHeight; });
+    probe.remove();
+    return pages.map((bd, i) => { const pg = el('div', 'ewp'); pg.append(header(ex, paper, i + 1, pages.length), bd, footer(ex, paper, i + 1, pages.length)); return pg; });
+  }
+
   function header(ex, paper, pageNo, pages) {
     const h = el('div', 'pp-ph');
     h.innerHTML = `<div>Name: <b>${esc(String(paper.name || "").toUpperCase())}</b>${paper.studentNo ? ' &nbsp; ID: <b>' + esc(paper.studentNo) + '</b>' : ''}</div><div>${esc(ex.section || ex.className)}${paper.set ? ' · <b>Set ' + esc(paper.set) + '</b>' : ''}</div><div class="pp-code">${esc(paper.code)}</div>`;
@@ -185,6 +273,9 @@
     const date = ex.date ? new Date(ex.date).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }) : '';
     const P = EWQ.partsOf(items, ex.parts);
     const rows = P ? P.list.map((g) => [g.title, g.points + (g.bonus ? ' (bonus)' : '')]) : [['Score', items.reduce((s, q) => s + (q.bonus ? 0 : Number(q.points) || 0), 0)]];
+    const S = paper.marks ? sums(items, P, paper.marks) : null;
+    const cell = (i) => (!S ? '' : P ? pn(S.parts[i].pts) + (S.parts[i].pending ? ' + ' + S.parts[i].pending + ' to grade' : '') : pn(S.pts) + (S.pending ? ' + ' + S.pending + ' to grade' : ''));
+    const tot = S && paper.score ? pn(paper.score.score) : '';
     const total = items.reduce((s, q) => s + (q.bonus ? 0 : Number(q.points) || 0), 0);
     const lines = String(ex.instructions || '').split(/\n/).map((s) => s.trim()).filter(Boolean);
     const bullets = lines.length ? lines.filter((l) => /^[-•*]\s*/.test(l)).map((l) => l.replace(/^[-•*]\s*/, '')) : DEFAULT_RULES;
@@ -192,14 +283,14 @@
     const half = Math.ceil(bullets.length / 2);
     pg.innerHTML = `
       <div class="pp-top"><div><div class="pp-sub">${esc(ex.className)}${ex.section ? ' — ' + esc(ex.section) : ''} · ${esc(ex.teacher)}</div><h1>${esc(ex.title)}</h1><div class="pp-sub">${esc(date)}</div></div>
-        <div style="text-align:right"><div class="pp-sub">Paper code</div><div class="pp-bigcode">${esc(paper.code)}</div>${paper.set ? '<div class="pp-setbig">SET ' + esc(paper.set) + '</div>' : ''}</div></div>
+        <div style="text-align:right"><div class="pp-sub">Paper code</div><div class="pp-bigcode">${esc(paper.code)}</div>${paper.set ? '<div class="pp-setbig">SET ' + esc(paper.set) + '</div>' : ''}${S ? '<div><span class="pp-stamp">SCORED</span></div>' : ''}</div></div>
       <div class="pp-stud"><span>Name</span><span class="pp-v">${esc(String(paper.name || "").toUpperCase())}</span><span>ID number</span><span class="pp-v">${esc(paper.studentNo || ' ')}</span>
         <span>Course</span><span class="pp-v">${esc(ex.className)}${ex.section ? ' — ' + esc(ex.section) : ''}</span><span>Code</span><span class="pp-v pp-bigcode" style="font-size:22px">${esc(paper.code)}</span>${paper.set ? '<span>Set</span><span class="pp-v">Set ' + esc(paper.set) + '</span>' : ''}</div>
       <div class="pp-check">✔ Check that this is <b>your</b> paper: your name is above and every page shows the code <b>${esc(paper.code)}</b>. Tell your teacher at once if not.
         This paper has <b>${pages}</b> pages. When you are done, key in your answers with this code.</div>
       <div class="pp-rules">${bullets.length ? '<ul>' + bullets.slice(0, half).map((b) => '<li>' + esc(b) + '</li>').join('') + '</ul><ul>' + bullets.slice(half).map((b) => '<li>' + esc(b) + '</li>').join('') + '</ul>' : ''}${prose.length ? '<p>' + esc(prose.join('\n')) + '</p>' : ''}</div>
       <table><thead><tr><th>For the teacher</th><th style="width:110px">Points</th><th style="width:120px">Score</th></tr></thead>
-        <tbody>${rows.map((r) => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td></td></tr>`).join('')}<tr><th>Total</th><th>${total}</th><th></th></tr></tbody></table>
+        <tbody>${rows.map((r, i) => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td class="pp-red">${cell(i)}</td></tr>`).join('')}<tr><th>Total</th><th>${total}</th><th class="pp-red">${tot}</th></tr></tbody></table>
       <div class="pp-rcpt"><div>Receipt code after keying in<div class="pp-line"></div></div><div>Student's signature<div class="pp-line"></div></div></div>
       <div class="pp-stop">Do not turn this page until your teacher says to start.</div>`;
     return pg;
@@ -213,7 +304,7 @@
     const h = el('div', 'pp-blk pp-chead');
     h.innerHTML = `<div class="pp-ct"><h1>${esc(ex.title)}</h1><span>${esc(ex.className)}${ex.section ? ' — ' + esc(ex.section) : ''}${date ? ' · ' + esc(date) : ''}</span></div>
       <div class="pp-cr"><span>${paper.set ? '<b>Set ' + esc(paper.set) + '</b>' : ''}</span>
-        <span>Score: <span class="pp-fill"></span> / ${total}</span><span>Receipt code: <span class="pp-fill" style="min-width:90px"></span></span></div>
+        <span>Score: <span class="pp-fill">${paper.score ? '<span class="pp-red">' + pn(paper.score.score) + '</span>' : ''}</span> / ${total}${paper.marks ? ' <span class="pp-stamp" style="margin:0 0 0 8px">SCORED</span>' : ''}</span><span>Receipt code: <span class="pp-fill" style="min-width:90px"></span></span></div>
       <div class="pp-ci">${esc(ins || 'Answer on this paper. When you are done, key in your answers with the code at the top right of this page.')} This paper has <b class="pp-npages">1</b> page<span class="pp-npl">s</span>.</div>`;
     return h;
   }
@@ -263,6 +354,7 @@
     const blocks = [];
     items.forEach((q, i) => {
       const b = blockOf(q, P ? P.at[i].n : i + 1, ex);
+      if (paper.marks) markBlock(b, q, paper.marks[q.id]);
       if (P && P.list[P.at[i].group].first === i) {
         const g = P.list[P.at[i].group];
         const wrap = el('div');
@@ -356,7 +448,7 @@
     ensureStyle(w.document);
     const host = hostBox();
     for (const p of content.papers) {
-      const pages = layout(content, p, host);
+      const pages = content.scored === 'summary' ? summaryPages(content, p, host) : layout(content, p, host);
       pages.forEach((pg) => w.document.body.appendChild(w.document.importNode(pg, true)));
     }
     host.remove();
@@ -472,16 +564,17 @@
       for (let i = 0; i < content.papers.length; i++) {
         const p = content.papers[i];
         onStep && onStep(i, content.papers.length);
-        const pages = layout(content, p, host);
+        const pages = content.scored === 'summary' ? summaryPages(content, p, host) : layout(content, p, host);
         const jpegs = [];
         for (const pg of pages) jpegs.push(await pageJpeg(pg, css));
-        files.push({ name: fileName(p.name + ' - ' + p.code) + '.pdf', blob: pdfOf(jpegs, content.exam.title + ' - ' + p.name + ' - ' + p.code) });
+        const tag = content.scored === 'summary' ? ' - scored answers' : content.scored ? ' - scored paper' : '';
+        files.push({ name: fileName(p.name + ' - ' + p.code + tag) + '.pdf', blob: pdfOf(jpegs, content.exam.title + ' - ' + p.name + ' - ' + p.code + tag) });
       }
     } finally { host.remove(); }
     onStep && onStep(content.papers.length, content.papers.length);
     const base = fileName(content.exam.title + ' - ' + (content.exam.section || content.exam.className));
     if (files.length === 1) save(files[0].blob, files[0].name);
-    else save(await zipOf(files), base + ' - papers.zip');
+    else save(await zipOf(files), base + (content.scored === 'summary' ? ' - scored answers.zip' : content.scored ? ' - scored papers.zip' : ' - papers.zip'));
     return files.length;
   }
 
@@ -520,5 +613,5 @@
     setTimeout(() => w.print(), 400);
   }
 
-  window.EWPaper = { printAll, zipAll, printClassList, printKeys, layout, _pdfOf: pdfOf, _zipOf: zipOf };
+  window.EWPaper = { printAll, zipAll, printClassList, printKeys, layout, summaryPages, _pdfOf: pdfOf, _zipOf: zipOf };
 }());

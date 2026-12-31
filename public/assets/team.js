@@ -199,12 +199,22 @@
         <button type="button" class="btn" id="stations">💻 Key-in station link</button>
         <a class="btn" id="scanKeyin" href="/keyin?exam=${examId}" target="_blank" rel="noopener"${have.length ? '' : ' hidden'} title="Upload scans (images or PDF) of the answered papers, or a CSV of their answers: each student's answers are filled in, you check them and save">📷 Key in from scans or CSV</a></div>
       <div id="paperProgress" class="small" style="margin-top:6px" hidden></div>
+      ${keyed ? `<div class="note small" style="margin-top:10px" id="scoredBox"><b>✔ Scored papers</b> of the ${s(keyed, 'student')} who keyed in: their answers in red with ✓ or ✗ and the points.
+        <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:6px">
+          <button type="button" class="btn small" id="zipScored">⬇ Scored papers (PDF, one per student)</button>
+          <button type="button" class="btn small" id="zipSummary">⬇ Answer summaries (PDF, no questions)</button>
+          <label class="small" style="margin:0">Students can download from My Exams:
+            <select id="relMode" style="width:auto;display:inline-block">
+              <option value=""${r.exam.scoredRelease ? '' : ' selected'}>Nothing yet (not released)</option>
+              <option value="summary"${r.exam.scoredRelease === 'summary' ? ' selected' : ''}>Their answer summary (no questions)</option>
+              <option value="paper"${r.exam.scoredRelease === 'paper' ? ' selected' : ''}>Their scored paper and the summary</option>
+            </select></label></div></div>` : ''}
       ${r.exam.published ? '' : '<div class="note warn small" style="margin-top:8px">Publish the exam before exam day: students can only key in their answers while it is published and open.</div>'}
       <details style="margin-top:10px"${have.length && have.length < 60 ? '' : ''}><summary class="small" style="cursor:pointer">Students and their codes</summary>
         <div class="tablewrap" style="max-height:420px;overflow:auto"><table class="list"><thead><tr><th>Name</th><th>ID number</th><th>Paper code</th>${g.sets ? '<th>Set</th>' : ''}<th>Keyed in</th><th></th></tr></thead><tbody>
         ${r.students.map((x) => `<tr><td>${esc(x.name)}</td><td>${esc(x.student_no || '')}</td><td style="font-family:monospace;font-weight:700">${x.code ? esc(x.code) : '<span class="muted">no paper yet</span>'}</td>${g.sets ? '<td><b>' + esc(x.set_label || '') + '</b></td>' : ''}
           <td>${x.keyed_at ? '✓ ' + esc(fmt(x.keyed_at)) : x.attempt_status === 'IN_PROGRESS' ? '<span class="muted">opened, not sent</span>' : '—'}</td>
-          <td class="actions">${x.code ? `<button type="button" class="btn small" data-one="${x.id}" title="This student's paper as a PDF">PDF</button>` : ''}${x.code && !x.keyed_at ? `<button type="button" class="btn small" data-remake="${x.id}" title="A lost or damaged paper: a new paper with a new code (the old code stops working)">New paper</button>` : ''}</td></tr>`).join('')}
+          <td class="actions">${x.code ? `<button type="button" class="btn small" data-one="${x.id}" title="This student's paper as a PDF">PDF</button>` : ''}${x.attempt_status === 'SUBMITTED' ? `<button type="button" class="btn small" data-scored="${x.id}" title="This student's scored paper as a PDF (to send to them)">Scored</button><button type="button" class="btn small" data-summary="${x.id}" title="This student's answers with ✓ or ✗ and the points, without the questions (PDF)">Summary</button>` : ''}${x.code && !x.keyed_at ? `<button type="button" class="btn small" data-remake="${x.id}" title="A lost or damaged paper: a new paper with a new code (the old code stops working)">New paper</button>` : ''}</td></tr>`).join('')}
         </tbody></table></div></details></div>`;
     const prog = $('#paperProgress', el);
     const content = async (student) => api('/teacher/exams/' + examId + '/papers/content' + (student ? '?student=' + student : ''));
@@ -225,6 +235,21 @@
     $('#printPapers', el).onclick = (e) => busy(e.target, async () => { await EWPaper.printAll(await content()); });
     $('#classList', el).onclick = (e) => busy(e.target, async () => { EWPaper.printClassList(await content()); });
     $$('[data-one]', el).forEach((b) => b.onclick = () => busy(b, async () => { await EWPaper.zipAll(await content(b.dataset.one)); }));
+    const scored = async (mode, student) => api('/teacher/exams/' + examId + '/papers/content?scored=' + mode + (student ? '&student=' + student : ''));
+    const zipScored = (mode) => (e) => busy(e.target, async () => {
+      prog.hidden = false; prog.textContent = 'Preparing…';
+      const n = await EWPaper.zipAll(await scored(mode), (i, t) => { prog.textContent = 'Making the PDF files: ' + i + ' of ' + t + '… (keep this tab open)'; });
+      toast(n > 1 ? s(n, 'file') + ' saved in a .zip file' : 'Saved');
+    });
+    if ($('#zipScored', el)) { $('#zipScored', el).onclick = zipScored('paper'); $('#zipSummary', el).onclick = zipScored('summary'); }
+    $$('[data-scored]', el).forEach((b) => b.onclick = () => busy(b, async () => { await EWPaper.zipAll(await scored('paper', b.dataset.scored)); }));
+    $$('[data-summary]', el).forEach((b) => b.onclick = () => busy(b, async () => { await EWPaper.zipAll(await scored('summary', b.dataset.summary)); }));
+    if ($('#relMode', el)) $('#relMode', el).onchange = async (e) => {
+      try {
+        await api('/teacher/exams/' + examId + '/papers/release', { mode: e.target.value });
+        toast(e.target.value === 'paper' ? 'Released: students can download their scored paper and summary' : e.target.value ? 'Released: students can download their answer summary' : 'Not released: students can\'t download them');
+      } catch (x) { toast(x.message, true); }
+    };
     $$('[data-remake]', el).forEach((b) => b.onclick = async () => {
       if (!(await App.confirmBox('Make a new paper?', 'For a lost or damaged paper: this student gets a new paper with a new code (and questions). The old code stops working. Print the new one.', 'Make a new paper'))) return;
       await api('/teacher/exams/' + examId + '/papers', { remake: b.dataset.remake }); toast('New paper made'); papersPanel(el, examId);

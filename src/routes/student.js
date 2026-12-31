@@ -69,13 +69,15 @@ router.get('/dashboard', async (req, res) => {
       displayMode: exam.displayMode, allowBack: exam.allowBack, questionSeconds: exam.questionSeconds,
       faceMode: exam.faceMode, allowedDevices: exam.allowedDevices, requiresPassword: !!exam.password,
       blockCopyPaste: exam.options.blockCopyPaste, reconnectSeconds: exam.options.reconnectSeconds, focusWarnings: exam.options.focusWarnings, focusRecordOnly: exam.options.focusRecordOnly, showScore: exam.showScore,
-      attempt, offline: exam.options.offlineMode, paper: exam.options.paperMode, paperStationOnly: exam.options.paperStationOnly, paperKeyinMinutes: exam.options.paperKeyinMinutes, questionTotal: questionCount(x), downloadedAt: pkg ? pkg.downloaded_at : null,
+      attempt, offline: exam.options.offlineMode, paper: exam.options.paperMode, scored: exam.options.paperMode && last && last.status === 'SUBMITTED' && last.paper_id ? x.scored_release || '' : '', paperStationOnly: exam.options.paperStationOnly, paperKeyinMinutes: exam.options.paperKeyinMinutes, questionTotal: questionCount(x), downloadedAt: pkg ? pkg.downloaded_at : null,
     };
   });
   res.json({ ok: true, classes, exams: out, serverNow: now.getTime() });
 });
 
 /** The points of each question of the student's result (when the teacher shows scores and the points per question). */
+router.use(require('./papers').student); // scored papers of paper exams, once released
+
 router.get('/exams/:id/breakdown', async (req, res) => {
   if (!isUuid(req.params.id)) throw fail(404, 'NOT_FOUND', 'Exam not found.');
   const x = await db.one(`SELECT x.* FROM exams x JOIN enrollments e ON e.class_id = x.class_id AND e.student_id = $2 WHERE x.id = $1 AND x.published`, [req.params.id, req.user.id]);

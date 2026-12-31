@@ -79,7 +79,7 @@ teacher.get('/exams/:id/papers', async (req, res) => {
   const cap = core.paperCapacity(exam, pool);
   const setCounts = await db.many(`SELECT set_label AS label, count(*)::int AS n, count(*) FILTER (WHERE exam_id = $2)::int AS mine
       FROM papers WHERE group_id = $1 AND NOT replaced AND set_label IS NOT NULL GROUP BY set_label ORDER BY set_label`, [exam.groupId, x.id]);
-  res.json({ ok: true, exam: { id: x.id, title: x.title, paperMode: exam.options.paperMode, published: x.published, className: x.class_name, section: x.class_section },
+  res.json({ ok: true, exam: { id: x.id, title: x.title, paperMode: exam.options.paperMode, published: x.published, scoredRelease: x.scored_release || '', className: x.class_name, section: x.class_section },
     students, group: { papers: g.papers, sections: g.sections, capacity: Number.isFinite(cap) ? cap : null, shared: !!exam.sharedFrom || g.sections > 1, sets: exam.options.paperSets, hideSet: exam.options.paperHideSet, setCounts },
     links: await db.many('SELECT id, label, created_at, expires_at, revoked, uses FROM keyin_links WHERE exam_id = $1 ORDER BY created_at DESC', [x.id]) });
 });
@@ -200,35 +200,122 @@ async function remakeAll(q, x, exam, pool) {
 /** Everything needed to draw the papers in the browser (print, or one PDF per student). */
 teacher.get('/exams/:id/papers/content', async (req, res) => {
   const x = await ownExam(req.params.id, req.user.id);
-  const exam = core.examConfig(x);
-  const pool = await poolOf((s, p) => db.query(s, p), exam);
-  const byId = new Map(pool.map((q) => [q.id, q]));
   const only = isUuid(req.query.student) ? req.query.student : null;
+  if (req.query.scored) return res.json(await scoredContent(x, only, (q) => '/api/teacher/exams/' + x.id + '/qimage/' + q.id, req.query.scored === 'summary'));
+  const exam = core.examConfig(x);
   const papers = await db.many(`SELECT p.*, u.name, u.student_no FROM papers p JOIN users u ON u.id = p.student_id
       WHERE p.exam_id = $1 AND NOT p.replaced ${only ? 'AND p.student_id = $2' : ''} ORDER BY lower(u.name)`, only ? [x.id, only] : [x.id]);
-  const img = (q) => '/api/teacher/exams/' + x.id + '/qimage/' + q.id;
+  res.json(await contentOf(x, exam, papers, (q) => '/api/teacher/exams/' + x.id + '/qimage/' + q.id));
+});
+
+/** The papers' questions (each paper with its order and choice letters), for drawing them in the browser. */
+async function contentOf(x, exam, papers, img, withPaper) {
+  const pool = await poolOf((s, p) => db.query(s, p), exam);
+  const byId = new Map(pool.map((q) => [q.id, q]));
   const questions = {};
-  const list = papers.map((p) => ({
-    code: p.code, name: p.name, studentNo: p.student_no || '', set: exam.options.paperHideSet ? '' : p.set_label || '',
-    items: paperItems(exam, byId, p, img).map((it) => {
-      if (!questions[it.id]) questions[it.id] = Object.assign({}, it, { choices: undefined, part: undefined, bonus: undefined });
-      return { id: it.id, part: it.part, bonus: it.bonus, choices: it.choices ? it.choices.map((c) => c.key) : undefined };
-    }),
-  }));
+  const list = papers.map((p) => {
+    const items = paperItems(exam, byId, p, img);
+    return Object.assign({
+      code: p.code, name: p.name, studentNo: p.student_no || '', set: exam.options.paperHideSet ? '' : p.set_label || '',
+      items: items.map((it) => {
+        if (!questions[it.id]) questions[it.id] = Object.assign({}, it, { choices: undefined, part: undefined, bonus: undefined });
+        return { id: it.id, part: it.part, bonus: it.bonus, choices: it.choices ? it.choices.map((c) => c.key) : undefined };
+      }),
+    }, withPaper ? withPaper(p, items) : {});
+  });
   // choices in the bank's order (each paper lists its own order of keys)
   pool.forEach((q) => { if (questions[q.id] && q.type === 'MC') questions[q.id].choices = q.choices.map((t, i) => ({ key: String(i), text: t })); });
-  res.json({ ok: true,
+  return { ok: true,
     exam: { id: x.id, title: x.title, instructions: x.instructions, className: x.class_name, section: x.class_section || '', teacher: x.teacher_name,
       date: x.start_at, parts: exam.options.parts, workSpace: exam.options.paperWorkSpace, essaySpace: exam.options.paperEssaySpace, twoSided: exam.options.paperTwoSided, format: exam.options.paperFormat },
-    questions, papers: list });
+    questions, papers: list };
+}
+
+/** Each question's marks on a scored paper: the answer as written on that paper (its own choice letters), ✓/✗ and the points. */
+function marksOf(items, responses) {
+  const byQ = new Map(responses.map((r) => [r.question_id, r]));
+  const out = {};
+  items.forEach((it) => {
+    const r = byQ.get(it.id);
+    if (!r) return;
+    const max = Number(r.max_points), pts = r.points_earned === null ? null : Number(r.points_earned);
+    const m = { pts, max, ok: pts === null ? null : pts >= max ? true : pts <= 0 ? false : 'part', ans: '' };
+    const sa = String(r.student_answer || '');
+    if (r.type === 'MC') {
+      const k = /^([A-Z])\. /.exec(sa); // "B. …": the letter in the bank's order
+      if (k) { const i = (it.choices || []).findIndex((c) => c.key === String(k[1].charCodeAt(0) - 65)); m.ans = i < 0 ? k[1] : String.fromCharCode(65 + i); }
+    } else if (r.type === 'FIB' && core.blankCount(r.question_text) > 1) {
+      m.blanks = Array.from({ length: core.blankCount(r.question_text) }, () => ({ v: '', ok: false }));
+      const re = /\((\d+)\) ([\s\S]*?) ([✓✗])(?=\s{3}\(\d+\) |$)/g; // "(1) 202 ✓   (2) — ✗"
+      let k;
+      while ((k = re.exec(sa))) { const i = Number(k[1]) - 1; if (m.blanks[i]) m.blanks[i] = { v: k[2] === '—' ? '' : k[2], ok: k[3] === '✓' }; }
+    } else m.ans = sa;
+    out[it.id] = m;
+  });
+  return out;
+}
+
+/** Scored papers: the papers that were keyed in (last submitted attempt of each student), with each answer marked. */
+async function scoredContent(x, only, img, summary) {
+  const exam = core.examConfig(x);
+  const rows = (await db.many(`SELECT DISTINCT ON (a.student_id) p.*, u.name, u.student_no, a.id AS attempt_id, a.score, a.max_score, a.percent, a.pending_essays
+      FROM attempts a JOIN papers p ON p.id = a.paper_id JOIN users u ON u.id = a.student_id
+      WHERE a.exam_id = $1 AND a.status = 'SUBMITTED' ${only ? 'AND a.student_id = $2' : ''} ORDER BY a.student_id, a.submitted_at DESC`, only ? [x.id, only] : [x.id]))
+    .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+  const resp = rows.length ? await db.many('SELECT attempt_id, question_id, type, question_text, student_answer, points_earned, max_points FROM responses WHERE attempt_id = ANY($1::uuid[])', [rows.map((r) => r.attempt_id)]) : [];
+  const out = await contentOf(x, exam, rows, img, (p, items) => ({
+    marks: marksOf(items, resp.filter((r) => r.attempt_id === p.attempt_id)),
+    score: { score: Number(p.score), max: Number(p.max_score), percent: Number(p.percent), pending: p.pending_essays },
+  }));
+  out.scored = summary ? 'summary' : 'paper';
+  if (summary) { // the summary page: no question text, choices or pictures
+    Object.keys(out.questions).forEach((id) => { const q = out.questions[id]; out.questions[id] = { id, type: q.type, points: q.points, blanks: q.type === 'FIB' ? core.blankCount(q.text) : 0, text: '' }; });
+    out.papers.forEach((p) => p.items.forEach((it) => { delete it.choices; }));
+  }
+  return out;
+}
+
+/** Release the scored papers to the students: '' (no), 'summary' (the answers with ✓/✗ and points) or 'paper' (the whole paper too). */
+teacher.post('/exams/:id/papers/release', async (req, res) => {
+  const x = await ownExam(req.params.id, req.user.id);
+  const mode = ['summary', 'paper'].includes(req.body && req.body.mode) ? req.body.mode : '';
+  await db.query('UPDATE exams SET scored_release = $2 WHERE id = $1', [x.id, mode]);
+  res.json({ ok: true, mode });
+});
+
+// ───────── Student: their scored paper, once released ─────────
+const student = express.Router(); // mounted in the student router (/api/student/...)
+async function releasedExam(req) {
+  if (!isUuid(req.params.id)) throw fail(404, 'NOT_FOUND', 'Exam not found.');
+  const x = await db.one(`SELECT x.*, c.name AS class_name, c.section AS class_section, u.name AS teacher_name
+      FROM exams x JOIN classes c ON c.id = x.class_id JOIN users u ON u.id = x.teacher_id JOIN enrollments e ON e.class_id = x.class_id AND e.student_id = $2
+      WHERE x.id = $1 AND x.published`, [req.params.id, req.user.id]);
+  if (!x || !x.scored_release) throw fail(404, 'NOT_RELEASED', 'Your teacher has not released the scored papers yet.');
+  return x;
+}
+student.get('/exams/:id/scored', async (req, res) => {
+  const x = await releasedExam(req);
+  const summary = x.scored_release !== 'paper' || req.query.mode === 'summary';
+  const out = await scoredContent(x, req.user.id, (q) => '/api/student/exams/' + x.id + '/qimage/' + q.id, summary);
+  if (!out.papers.length) throw fail(404, 'NOT_FOUND', 'No keyed-in paper of yours was found for this exam.');
+  res.json(out);
+});
+student.get('/exams/:id/qimage/:qid', async (req, res) => {
+  const x = await releasedExam(req);
+  const p = x.scored_release === 'paper' && await db.one(`SELECT p.question_ids FROM attempts a JOIN papers p ON p.id = a.paper_id
+      WHERE a.exam_id = $1 AND a.student_id = $2 AND a.status = 'SUBMITTED' ORDER BY a.submitted_at DESC LIMIT 1`, [x.id, req.user.id]);
+  if (!p || !(p.question_ids || []).includes(req.params.qid)) throw fail(404, 'NOT_FOUND', 'Picture not found.');
+  await sendQImage(res, core.examConfig(x), req.params.qid);
 });
 
 /** A question's picture for the papers (uploaded, or fetched from its link so it can go into a PDF). */
 teacher.get('/exams/:id/qimage/:qid', async (req, res) => {
   const x = await ownExam(req.params.id, req.user.id);
-  const exam = core.examConfig(x);
-  if (!isUuid(req.params.qid) || !exam.questionIds.includes(req.params.qid)) throw fail(404, 'NOT_FOUND', 'Picture not found.');
-  const q = await db.one('SELECT image_id, image_url FROM questions WHERE id = $1 AND teacher_id = $2', [req.params.qid, exam.bankOwner]);
+  await sendQImage(res, core.examConfig(x), req.params.qid);
+});
+async function sendQImage(res, exam, qid) {
+  if (!isUuid(qid) || !exam.questionIds.includes(qid)) throw fail(404, 'NOT_FOUND', 'Picture not found.');
+  const q = await db.one('SELECT image_id, image_url FROM questions WHERE id = $1 AND teacher_id = $2', [qid, exam.bankOwner]);
   if (q && q.image_id) {
     const im = await db.one('SELECT mime, data FROM images WHERE id = $1', [q.image_id]);
     if (im) return res.set('Content-Type', im.mime).set('Cache-Control', 'private, max-age=3600').send(Buffer.from(im.data));
@@ -241,7 +328,7 @@ teacher.get('/exams/:id/qimage/:qid', async (req, res) => {
   const buf = Buffer.from(await r.arrayBuffer());
   if (buf.length > 5 * 1024 * 1024) throw fail(413, 'TOO_LARGE', 'The picture is too large.');
   res.set('Content-Type', type.split(';')[0]).set('Cache-Control', 'private, max-age=3600').send(buf);
-});
+}
 
 /** Answer keys of the sets (Set A, B, C…), in the order and with the choice letters of each set's papers, for checking by hand. */
 teacher.get('/exams/:id/papers/keys', async (req, res) => {
@@ -564,4 +651,4 @@ keyin.get('/image', async (req, res) => {
   throw fail(404, 'NOT_FOUND', 'Picture not available.');
 });
 
-module.exports = { teacher, keyin, normCode, hashToken };
+module.exports = { teacher, keyin, student, normCode, hashToken };

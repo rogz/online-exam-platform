@@ -2455,6 +2455,50 @@ fs.mkdirSync(SHOTS, { recursive: true });
     ok(res.attempts.length === 1 && res.attempts[0].paper_code === rosaPaper.code, 'Ana\'s Results show the keyed-in paper; Maria\'s results are separate');
     ok(!(await get(teacher, '/api/teacher/exams/' + px.id + '/results')).attempts.some((a) => a.paper_id === rosaPaper.id), 'Maria does not see Ana\'s students');
 
+    // scored papers: answers in red with ✓/✗ and the points; the teacher downloads them or releases them to the students
+    const scd = await get(ana, '/api/teacher/exams/' + anaX + '/papers/content?scored=paper');
+    const scp = scd.papers[0], scm = Object.values(scp.marks);
+    ok(scd.scored === 'paper' && scd.papers.length === 1 && scp.code === rosaPaper.code && scp.score.score === 13 && scm.length === 4 && scm.every((m) => m.ok === true)
+      && scm.some((m) => m.blanks && m.blanks.length === 3 && m.blanks.every((v) => v.ok && v.v)) && Object.values(scd.questions).every((q) => q.text),
+      'scored papers: each keyed-in paper with its answers marked ✓ and its points (13 / 13)');
+    const sm = await get(ana, '/api/teacher/exams/' + anaX + '/papers/content?scored=summary');
+    ok(sm.scored === 'summary' && Object.values(sm.questions).every((q) => !q.text && !q.choices && !q.image), 'the answer summary has no questions, choices or pictures');
+    ok((await get(rosa, '/api/student/exams/' + anaX + '/scored')).code === 'NOT_RELEASED' && (await get(rosa, '/api/student/dashboard')).exams.find((e) => e.id === anaX).scored === '',
+      'not released yet: the student can\'t get it');
+    await post(ana, '/api/teacher/exams/' + anaX + '/papers/release', { mode: 'summary' });
+    const rs = await get(rosa, '/api/student/exams/' + anaX + '/scored?mode=paper');
+    ok(rs.scored === 'summary' && Object.values(rs.questions).every((q) => !q.text), 'released as "summary only": the student gets the summary, not the questions, even if they ask for the paper');
+    await post(ana, '/api/teacher/exams/' + anaX + '/papers/release', { mode: 'paper' });
+    await rosa.goto(BASE + '/student'); await rosa.waitForSelector('.item'); await rosa.click(`.item[data-id="${anaX}"]`); await rosa.waitForSelector('#dlScored');
+    const [dlS] = await Promise.all([rosa.waitForEvent('download'), rosa.click('#dlScored')]);
+    const [dlA] = await Promise.all([rosa.waitForEvent('download'), rosa.click('#dlSummary')]);
+    ok(/scored paper\.pdf$/.test(dlS.suggestedFilename()) && /scored answers\.pdf$/.test(dlA.suggestedFilename()), 'released: on My Exams the student downloads their scored paper and their scored answers (' + dlS.suggestedFilename() + ')');
+    const drawn = await rosa.evaluate(async (id) => {
+      const c = await (await fetch('/api/student/exams/' + id + '/scored?mode=paper')).json();
+      const host = document.createElement('div'); host.style.cssText = 'position:fixed;left:-20000px;top:0;width:816px'; document.body.appendChild(host);
+      const pages = EWPaper.layout(c, c.papers[0], host); pages.forEach((p) => host.appendChild(p));
+      const out = { pages: pages.length, ticks: [...host.querySelectorAll('.pp-mk')].filter((e) => e.textContent === '✓').length, scores: [...host.querySelectorAll('.pp-sc')].map((e) => e.textContent), stamp: !!host.querySelector('.pp-stamp'),
+        red: getComputedStyle(host.querySelector('.pp-ans .pp-red') || host.querySelector('.pp-red')).color };
+      host.innerHTML = '';
+      const sp = EWPaper.summaryPages(Object.assign({}, c, { scored: 'summary' }), c.papers[0], host); sp.forEach((p) => host.appendChild(p));
+      out.sum = host.textContent.replace(/\s+/g, ' '); host.remove(); return out;
+    }, anaX);
+    ok(drawn.ticks >= 5 && drawn.scores.length === 4 && drawn.scores.every((t) => / \/ /.test(t)) && drawn.stamp && drawn.red === 'rgb(212, 0, 0)',
+      'the scored paper: the answers in red with ✓ (' + drawn.ticks + '), each question\'s points (' + drawn.scores.join(', ') + '), "SCORED" on the first page');
+    ok(drawn.sum.includes('Score: 13 / 13') && drawn.sum.includes('Part I No. 1') && drawn.sum.includes('✓'), 'the summary page: numbers as on the paper, the answers with ✓, the points and the score');
+    for (const mode of ['paper', 'summary']) {
+      await rosa.evaluate(async ([id, mode]) => {
+        const c = await (await fetch('/api/student/exams/' + id + '/scored?mode=' + mode)).json();
+        const host = document.createElement('div'); host.style.cssText = 'position:fixed;left:-20000px;top:0;width:816px'; document.body.appendChild(host);
+        const pages = mode === 'summary' ? EWPaper.summaryPages(c, c.papers[0], host) : EWPaper.layout(c, c.papers[0], host);
+        document.body.innerHTML = ''; document.body.style.background = '#888';
+        pages.slice(0, 2).forEach((p) => { p.style.margin = '0 auto 10px'; document.body.appendChild(p); });
+      }, [anaX, mode]);
+      await shot(rosa, '72-scored-' + mode);
+    }
+    await post(ana, '/api/teacher/exams/' + anaX + '/papers/release', { mode: '' });
+    ok((await get(rosa, '/api/student/exams/' + anaX + '/scored')).code === 'NOT_RELEASED', 'released again as "nothing": hidden from the student');
+
     // a student signed in: only their own paper; no online start for a paper exam
     const dash = (await get(student, '/api/student/dashboard')).exams.find((e) => e.id === px.id);
     ok(dash && dash.paper, 'My Exams marks it as a paper exam');

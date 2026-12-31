@@ -441,3 +441,6 @@ ALTER TABLE exams ADD COLUMN IF NOT EXISTS credits_paid integer NOT NULL DEFAULT
 UPDATE exams SET credits_paid = GREATEST(1, ceil(time_limit_min / 30.0))::int WHERE credit_spent AND credits_paid = 0;
 -- Day passes bought or requested (days of unlimited publishing)
 ALTER TABLE credit_requests ADD COLUMN IF NOT EXISTS days integer NOT NULL DEFAULT 0;
+
+-- scored papers (paper exams) released to the students: '' (not released), 'summary' (answers with ✓/✗ and points only) or 'paper' (the whole scored paper, and the summary)
+ALTER TABLE exams ADD COLUMN IF NOT EXISTS scored_release text NOT NULL DEFAULT '';

@@ -276,7 +276,16 @@
             <div id="breakdown"></div>
             <button type="button" class="btn small" id="printResult" style="margin-top:10px">🖨 Print my result</button>
             ${a.pendingEssays ? '<p class="small muted" style="margin:0">' + a.pendingEssays + ' essay question(s) still to be graded by your teacher.</p>' : ''}`
-          : '<p class="muted" style="margin:6px 0 0">Your teacher will release the results.</p>'}`;
+          : '<p class="muted" style="margin:6px 0 0">Your teacher will release the results.</p>'}
+          ${x.scored ? `<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px">${x.scored === 'paper' ? '<button type="button" class="btn small" id="dlScored">⬇ My scored paper (PDF)</button>' : ''}
+            <button type="button" class="btn small" id="dlSummary">⬇ My scored answers (PDF)</button></div><div class="small muted" id="dlNote" hidden></div>` : ''}`;
+        const dl = (mode) => async (e) => {
+          const b = e.target, note = $('#dlNote'); b.disabled = true; note.hidden = false; note.textContent = 'Making the PDF… (keep this page open)';
+          try { await EWPaper.zipAll(await api('/student/exams/' + x.id + '/scored?mode=' + mode)); note.textContent = 'Saved in your downloads.'; }
+          catch (er) { note.textContent = er.message; } finally { b.disabled = false; }
+        };
+        if ($('#dlScored')) $('#dlScored').onclick = dl('paper');
+        if ($('#dlSummary')) $('#dlSummary').onclick = dl('summary');
       } else if (a.status === 'VOIDED') {
         box.innerHTML = `<span class="tag bad">Voided</span><p style="margin:8px 0 0">${esc(a.voidReason || 'Exam rules were broken.')}. Please talk to your teacher; only they can allow you to take it again.</p>`;
       } else {
